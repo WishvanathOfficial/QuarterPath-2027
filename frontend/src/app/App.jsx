@@ -5,10 +5,10 @@ import DashboardPage from '../features/dashboard/DashboardPage.jsx';
 import LandingPage from '../features/landing/LandingPage.jsx';
 import AuthPage from '../features/auth/AuthPage.jsx';
 import ProtectedRoute from '../features/auth/ProtectedRoute.jsx';
+import QuarterPage from '../features/quarters/QuarterPage.jsx';
+import DailyPage from '../features/daily/DailyPage.jsx';
 
 const routes = [
-  ['quarters', 'Quarter plans'],
-  ['daily', 'Daily planner'],
   ['reviews', 'Reviews'],
   ['reports', 'Reports'],
   ['settings', 'Settings'],
@@ -23,6 +23,8 @@ export default function App() {
       <Route element={<ProtectedRoute />}>
         <Route path="dashboard" element={<AppShell />}>
           <Route index element={<DashboardPage />} />
+          <Route path="quarters" element={<QuarterPage />} />
+          <Route path="daily" element={<DailyPage />} />
           {routes.map(([path, title]) => (
             <Route key={path} path={path} element={<PlaceholderPage title={title} />} />
           ))}
