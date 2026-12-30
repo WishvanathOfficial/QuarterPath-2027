@@ -7,7 +7,24 @@ export default function Modal({ children, onClose, open, title }) {
     if (!open) return undefined;
     const previousFocus = document.activeElement;
     dialogRef.current?.focus();
-    const handleKey = (event) => { if (event.key === 'Escape') onClose(); };
+    const handleKey = (event) => {
+      if (event.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const focusable = dialogRef.current?.querySelectorAll('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])');
+      if (!focusable?.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
     document.addEventListener('keydown', handleKey);
     return () => { document.removeEventListener('keydown', handleKey); previousFocus?.focus?.(); };
   }, [onClose, open]);

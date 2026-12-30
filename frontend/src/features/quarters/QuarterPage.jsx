@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/authState.js';
 import { planningDate, quarters, ranges, readPlan, statistics } from '../dashboard/planner.js';
@@ -7,7 +7,22 @@ import Button from '../../components/ui/Button.jsx';
 import Card from '../../components/ui/Card.jsx';
 import ProgressBar from '../../components/ui/ProgressBar.jsx';
 import EmptyState from '../../components/ui/EmptyState.jsx';
+import Modal from '../../components/ui/Modal.jsx';
+import TaskEditorModal from '../daily/TaskEditorModal.jsx';
+import { Icon } from '../landing/LandingPage.jsx';
 import './quarters.css';
+
+const taskStatuses = ['Planned', 'In progress', 'Completed'];
+const quarterDays = [90, 91, 92, 92];
+const quarterShortRanges = ['Jan – Mar', 'Apr – Jun', 'Jul – Sep', 'Oct – Dec'];
+
+function isValidPlannerDate(value) {
+  if (!/^2027-\d{2}-\d{2}$/.test(value || '')) return false;
+  const parsed = new Date(`${value}T00:00:00`);
+  return parsed.getFullYear() === 2027
+    && parsed.getMonth() + 1 === Number(value.slice(5, 7))
+    && parsed.getDate() === Number(value.slice(8, 10));
+}
 
 export default function QuarterPage() {
   const { user } = useAuth();
@@ -18,51 +33,292 @@ export default function QuarterPage() {
 }
 
 function QuarterWorkspace({ user, q, select }) {
-  const [loaded] = useState(() => { try { return { plan: readPlan(localStorage, user) }; } catch { return { error: 'Saved planner data could not be loaded. Nothing has been overwritten.' }; } });
+  const [loaded] = useState(() => {
+    try { return { plan: readPlan(window.localStorage, user) }; }
+    catch (error) { return { error: error.message }; }
+  });
   const [plan, setPlan] = useState(loaded.plan);
   const [editor, setEditor] = useState(null);
+  const [taskEditor, setTaskEditor] = useState(null);
   const [error, setError] = useState('');
+  const [pageError, setPageError] = useState('');
+  const [taskError, setTaskError] = useState('');
   const [notice, setNotice] = useState('');
+  useEffect(() => {
+    const refresh = () => {
+      try {
+        setPlan(readPlan(window.localStorage, user));
+        setPageError('');
+      } catch (refreshError) {
+        setPageError(`Saved planner data could not be refreshed: ${refreshError.message}`);
+      }
+    };
+    window.addEventListener('quarterpath:plan-updated', refresh);
+    return () => window.removeEventListener('quarterpath:plan-updated', refresh);
+  }, [user]);
+
   if (!plan) return <section className="page"><h1>Quarter planner unavailable</h1><p role="alert">{loaded.error}</p><Button onClick={() => window.location.reload()}>Retry</Button></section>;
+
   const saved = plan.quarters?.[q];
-  const tasks = quarterTasks(plan, q);
+  const tasks = quarterTasks(plan, q).slice().sort((a, b) => a.date.localeCompare(b.date));
   const stats = statistics(tasks);
+  const inProgress = tasks.filter((task) => task.status === 'In progress').length;
   const goals = plan.goals.filter((goal) => goal.q === q);
   const months = Array.from({ length: 3 }, (_, i) => new Date(2027, (q - 1) * 3 + i, 1).toLocaleString('en', { month: 'long' }));
+  const monthStats = months.map((_, index) => {
+    const month = (q - 1) * 3 + index;
+    return statistics(tasks.filter((task) => Number(task.date.slice(5, 7)) === month + 1));
+  });
+  const maxMonthlyTasks = Math.max(1, ...monthStats.map((item) => item.total));
   const firstDate = `2027-${String((q - 1) * 3 + 1).padStart(2, '0')}-01`;
-  function open(value) { setEditor(value); setError(''); setNotice(''); }
-  function persist(update, message) {
-    try { setPlan(updatePlan(localStorage, user, update)); setEditor(null); setError(''); setNotice(message); }
-    catch { setError('Unable to save in this browser. Your draft is unchanged; please try again.'); }
+  const quarterStart = firstDate;
+
+  function openEditor(value) {
+    setEditor(value);
+    setError('');
+    setNotice('');
   }
+
+  function closeEditor() {
+    setEditor(null);
+    setError('');
+  }
+
+  function deleteGoal() {
+    if (!editor?.goal || !window.confirm(`Delete "${editor.goal.title}"? Linked tasks will remain, but their goal link will be removed. This cannot be undone.`)) return;
+    persist((latest) => removeGoal(latest, editor.goal.id), 'Goal deleted. Linked tasks were retained.');
+  }
+
+  function persist(update, message) {
+    try {
+      const next = updatePlan(window.localStorage, user, update);
+      setPlan(next);
+      window.dispatchEvent(new Event('quarterpath:plan-updated'));
+      setEditor(null);
+      setError('');
+      setNotice(message);
+    } catch {
+      setError('Unable to save in this browser. Your draft is unchanged; please try again.');
+    }
+  }
+
   function save(event) {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.currentTarget));
     if (editor.kind === 'quarter') {
-      if (!values.theme.trim()) { setError('Enter a quarter theme.'); return; }
-      persist((latest) => ({ ...latest, quarters: { ...latest.quarters, [q]: { theme: values.theme.trim(), focus: values.focus.trim(), months: [0, 1, 2].map((i) => values[`month${i}`].trim()) } } }), 'Quarter plan saved.');
-    } else {
-      if (!values.title.trim() || !values.target.trim()) { setError('Enter a goal title and a measurable target.'); return; }
-      const goal = { id: editor.goal?.id || crypto.randomUUID(), q, title: values.title.trim(), target: values.target.trim(), category: values.category };
-      persist((latest) => ({ ...latest, goals: editor.goal ? latest.goals.map((item) => item.id === goal.id ? goal : item) : [...latest.goals, goal] }), 'Goal saved.');
+      if (!values.theme.trim()) {
+        setError('Enter a quarter theme.');
+        return;
+      }
+      persist((latest) => ({
+        ...latest,
+        quarters: {
+          ...latest.quarters,
+          [q]: {
+            theme: values.theme.trim(),
+            focus: values.focus.trim(),
+            months: [0, 1, 2].map((index) => values[`month${index}`].trim()),
+          },
+        },
+      }), 'Quarter plan saved.');
+      return;
+    }
+    if (!values.title.trim() || !values.target.trim()) {
+      setError('Enter a goal title and a measurable target.');
+      return;
+    }
+    const goal = {
+      id: editor.goal?.id || crypto.randomUUID(),
+      q,
+      title: values.title.trim(),
+      target: values.target.trim(),
+      category: values.category,
+    };
+    persist((latest) => ({
+      ...latest,
+      goals: editor.goal
+        ? latest.goals.map((item) => item.id === goal.id ? goal : item)
+        : [...latest.goals, goal],
+    }), 'Goal saved.');
+  }
+
+  function saveTask(event) {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(event.currentTarget));
+    if (!values.title.trim()) {
+      setTaskError('Enter a task title.');
+      return;
+    }
+    if (!isValidPlannerDate(values.date)) {
+      setTaskError('Choose a valid date in 2027.');
+      return;
+    }
+    const goal = plan.goals.find((item) => item.id === values.goal);
+    if (goal && goal.q !== Math.ceil(Number(values.date.slice(5, 7)) / 3)) {
+      setTaskError('Choose a goal from the same quarter as the task date.');
+      return;
+    }
+    if (values.completedOn && !isValidPlannerDate(values.completedOn)) {
+      setTaskError('Choose a valid completion date in 2027.');
+      return;
+    }
+    const task = {
+      id: taskEditor.id || crypto.randomUUID(),
+      title: values.title.trim(),
+      date: values.date,
+      category: values.category,
+      goal: values.goal,
+      priority: values.priority,
+      status: values.status,
+      completedOn: values.status === 'Completed' ? (values.completedOn || values.date) : '',
+      notes: values.notes.trim(),
+    };
+    try {
+      const next = updatePlan(window.localStorage, user, (latest) => ({
+        ...latest,
+        tasks: taskEditor.id
+          ? latest.tasks.map((item) => item.id === task.id ? task : item)
+          : [...latest.tasks, task],
+      }));
+      setPlan(next);
+      window.dispatchEvent(new Event('quarterpath:plan-updated'));
+      setTaskEditor(null);
+      setTaskError('');
+      setNotice(taskEditor.id ? 'Task updated.' : 'Task scheduled.');
+    } catch {
+      setTaskError('Unable to save in this browser. Your draft is unchanged; please try again.');
     }
   }
+
+  function deleteTask() {
+    if (!taskEditor || !window.confirm(`Delete "${taskEditor.title}"? This cannot be undone.`)) return;
+    try {
+      const next = updatePlan(window.localStorage, user, (latest) => ({
+        ...latest,
+        tasks: latest.tasks.filter((item) => item.id !== taskEditor.id),
+      }));
+      setPlan(next);
+      window.dispatchEvent(new Event('quarterpath:plan-updated'));
+      setTaskEditor(null);
+      setTaskError('');
+      setNotice('Task deleted.');
+    } catch {
+      setTaskError('Unable to delete this task in the browser. Please try again.');
+    }
+  }
+
+  function closeTaskEditor() {
+    setTaskEditor(null);
+    setTaskError('');
+  }
+
   return <section className="page quarter-planner">
-    <p className="eyebrow">Quarterly planning</p><h1>Quarter planner</h1><p className="lede">Meaningful outcomes. Three monthly milestones. One focused quarter.</p>
-    <div className="quarter-selector" role="group" aria-label="Select quarter">{quarters.map((title, i) => <Button key={title} aria-pressed={q === i + 1} variant={q === i + 1 ? 'primary' : 'secondary'} onClick={() => { if (!editor || window.confirm('Discard your unsaved changes and switch quarters?')) select(i + 1); }}>Q{i + 1}<small>{ranges[i]}</small></Button>)}</div>
-    <p role="status">{notice}</p>
-    <Card className="hero-card"><div><small>Q{q} · {ranges[q - 1]} 2027 · {saved ? 'Plan saved' : 'Not planned yet'}</small><h2>{saved?.theme || quarters[q - 1]}</h2><p>{saved?.focus || 'Define your focus and turn your intentions into monthly milestones.'}</p></div><Button variant="secondary" disabled={!!editor} onClick={() => open({ kind: 'quarter' })}>{saved ? 'Edit quarter plan' : 'Create quarter plan'}</Button></Card>
-    <div className="stats">{[['Goals', goals.length], ['Scheduled tasks', stats.total], ['Completed tasks', stats.completed], ['Completion rate', `${stats.rate}%`]].map(([label, value]) => <Card className="stat-card" key={label}><div>{label}</div><strong>{value}</strong></Card>)}</div>
-    {editor && <Card className="quarter-editor"><h2>{editor.kind === 'quarter' ? 'Quarter focus and milestones' : editor.kind === 'delete' ? 'Delete this goal?' : editor.goal ? 'Edit goal' : 'Create goal'}</h2>
-      {editor.kind === 'delete' ? <><p>Delete “{editor.goal.title}”? Linked tasks will remain, but their goal link will be removed. This cannot be undone.</p><div className="ui-form__actions"><Button autoFocus variant="secondary" onClick={() => open(null)}>Cancel</Button><Button variant="danger" onClick={() => persist((latest) => removeGoal(latest, editor.goal.id), 'Goal deleted. Linked tasks were retained.')}>Confirm delete</Button></div></> : <form className="ui-form" onSubmit={save}>
-        {editor.kind === 'quarter' ? <><label>Quarter theme<input name="theme" defaultValue={saved?.theme || quarters[q - 1]} maxLength={120} required autoFocus /></label><label>Quarter focus<textarea name="focus" defaultValue={saved?.focus || ''} maxLength={1500} rows={3} /></label><div className="month-grid">{months.map((month, i) => <label key={month}>{month} focus<textarea name={`month${i}`} defaultValue={saved?.months?.[i] || ''} maxLength={500} rows={3} /></label>)}</div></> : <><label>Goal title<input name="title" defaultValue={editor.goal?.title || ''} maxLength={160} required autoFocus /></label><label>Measurable target<textarea name="target" defaultValue={editor.goal?.target || ''} placeholder="For example: finish 12 lessons by quarter end" maxLength={500} required rows={2} /></label><label>Life area<select name="category" defaultValue={editor.goal?.category || categories[0]}>{categories.map((category) => <option key={category}>{category}</option>)}</select></label></>}
-        <div className="ui-form__actions"><Button type="button" variant="secondary" onClick={() => open(null)}>Cancel</Button><Button type="submit">{editor.kind === 'quarter' ? 'Save quarter' : 'Save goal'}</Button></div>
-      </form>}{error && <p role="alert">{error}</p>}</Card>}
-    <div className="dashboard-heading"><h2>Quarter goals</h2><Button disabled={!!editor} onClick={() => open({ kind: 'goal' })}>Add goal</Button></div>
-    <p>Progress measures completed linked tasks, not whether the target outcome has been achieved.</p>
-    <div className="goal-grid">{goals.length ? goals.map((goal) => { const progress = goalStats(plan, goal); return <Card as="article" key={goal.id}><span className="ui-badge ui-badge--green">{goal.category}</span><h3>{goal.title}</h3><p>{goal.target}</p><ProgressBar label={`${progress.completed} of ${progress.total} linked tasks completed`} value={progress.rate} /><div className="goal-actions"><Button disabled={!!editor} variant="secondary" aria-label={`Edit ${goal.title}`} onClick={() => open({ kind: 'goal', goal })}>Edit</Button><Button disabled={!!editor} variant="danger" aria-label={`Delete ${goal.title}`} onClick={() => open({ kind: 'delete', goal })}>Delete</Button><Link to={`/dashboard/daily?date=${firstDate}&goal=${encodeURIComponent(goal.id)}`}>Open daily planner →</Link></div></Card>; }) : <Card><EmptyState title="No goals yet" description="Choose a meaningful outcome, then add a measurable target." /></Card>}</div>
-    <h2>Three monthly milestones</h2><div className="month-grid">{months.map((month, i) => { const date = `2027-${String((q - 1) * 3 + i + 1).padStart(2, '0')}-01`; const monthly = statistics(tasks.filter((task) => task.date.slice(0, 7) === date.slice(0, 7))); return <Card key={month}><h3>{month}</h3><p>{saved?.months?.[i] || 'No focus defined yet. Edit the quarter plan to add one.'}</p><ProgressBar value={monthly.rate} label={`${monthly.completed} of ${monthly.total} tasks completed`} /><Link className="dashboard-link" to={`/dashboard/daily?date=${date}`}>Open month →</Link></Card>; })}</div>
-    <h2>Scheduled work</h2><Card>{tasks.length ? <ul className="dashboard-tasks">{[...tasks].sort((a, b) => a.date.localeCompare(b.date)).map((task) => <li key={task.id}><div><Link to={`/dashboard/daily?date=${task.date}`}>{task.title}</Link><small>{task.date} · {task.status}</small></div></li>)}</ul> : <EmptyState title="No tasks scheduled" description="Task scheduling and goal linking will be available in the next daily-planner task." />}</Card>
-    <p className="quarter-note">Saved to this browser for your account. Daily planner links preserve context; calendar and task editing are the next implementation step.</p>
+    <div className="quarter-page-head">
+      <div><p className="eyebrow">Quarterly planning</p><h1>Quarter planner</h1><p className="lede">Set meaningful outcomes and translate them into three monthly milestones.</p></div>
+      <Button onClick={() => openEditor({ kind: 'quarter' })}>{saved ? 'Edit quarter plan' : '＋ Create quarter plan'}</Button>
+    </div>
+    <div className="quarter-tabs" role="group" aria-label="Select quarter">
+      {quarters.map((title, index) => <button type="button" className={q === index + 1 ? 'active' : ''} aria-pressed={q === index + 1} onClick={() => {
+        if (!editor || window.confirm('Discard your unsaved changes and switch quarters?')) select(index + 1);
+      }} key={title}>Q{index + 1} · {quarterShortRanges[index]}</button>)}
+    </div>
+    {pageError && <p className="quarter-error" role="alert">{pageError}</p>}
+    <p className="quarter-notice" role="status">{notice}</p>
+    <Card className="quarter-banner">
+      <div className="quarter-banner-copy"><span className={`ui-badge ${saved ? 'ui-badge--green' : ''}`}>{saved ? 'Plan saved' : 'Not planned'}</span><h2>{saved?.theme || quarters[q - 1]}</h2><p>{saved?.focus || 'Write the quarter focus, define the outcomes you want, and map them to monthly milestones.'}</p></div>
+      <div className="quarter-banner-period"><strong>Q{q}</strong><span>{quarterDays[q - 1]} days</span></div>
+    </Card>
+    <div className="stats quarter-stats">
+      {[
+        ['Scheduled tasks', stats.total, 'calendar', 'In selected quarter'],
+        ['Completed', stats.completed, 'check', 'Of scheduled tasks'],
+        ['Outstanding', stats.outstanding, 'calendar', `${inProgress} currently in progress`],
+        ['Completion rate', stats.total ? `${stats.rate}%` : '—', 'chart', stats.total ? 'Completed ÷ scheduled' : 'No scheduled tasks'],
+      ].map(([label, value, icon, description], index) => <Card className="stat-card" key={label}>
+        <div>{label}<span className={`quarter-stat-icon quarter-stat-icon-${index + 1}`}><Icon name={icon} size={17}/></span></div>
+        <strong>{value}</strong><small>{description}</small>
+      </Card>)}
+    </div>
+    <div className="quarter-section-head quarter-goals-head">
+      <div><h2>Quarter goals</h2><p>Each goal has a measurable outcome and linked daily work.</p></div>
+      <Button onClick={() => openEditor(saved ? { kind: 'goal' } : { kind: 'quarter', saveFirst: true })}>＋ Add goal</Button>
+    </div>
+    <div className="quarter-content-grid">
+      <Card className={`quarter-goals-card${goals.length ? '' : ' quarter-goals-card--empty'}`}>
+        {goals.length ? goals.map((goal) => {
+          const progress = goalStats(plan, goal);
+          return <article className="quarter-goal" key={goal.id}>
+            <div className="quarter-goal-heading">
+              <div><span className="ui-badge ui-badge--green">{goal.category}</span><h3>{goal.title}</h3><p>{goal.target || 'Outcome not specified'}</p></div>
+              <div className="quarter-goal-actions">
+                <Button variant="secondary" aria-label={`Edit ${goal.title}`} onClick={() => openEditor({ kind: 'goal', goal })}>⋯</Button>
+              </div>
+            </div>
+            <ProgressBar label={`${progress.completed}/${progress.total} linked tasks completed`} value={progress.rate} />
+          </article>;
+        }) : <EmptyState title="No goals yet" description="Create a goal and link daily tasks to it." />}
+      </Card>
+      <Card className="quarter-month-activity">
+        <div className="quarter-card-heading"><div><h2>Monthly activity</h2><p>Progress across the quarter</p></div></div>
+        <div className="quarter-month-chart">{monthStats.map((month, index) => <div className="quarter-month-row" key={months[index]}>
+          <span>{months[index]}</span>
+          <div className="quarter-month-track" aria-label={`${month.completed} completed of ${month.total} scheduled`}><i style={{ width: `${month.total / maxMonthlyTasks * 100}%` }} /><em style={{ width: `${month.completed / maxMonthlyTasks * 100}%` }} /></div>
+          <b>{month.completed}/{month.total}</b>
+        </div>)}</div>
+        <div className="quarter-chart-legend"><span>Scheduled</span><span>Completed</span></div>
+        <div className="quarter-activity-divider" />
+        <div className="quarter-planning-hint">Use your quarterly review to compare completed tasks with the outcomes you set.</div>
+      </Card>
+    </div>
+    <div className={`quarter-section-head quarter-milestone-head${goals.length ? '' : ' quarter-milestone-head--empty'}`}>
+      <div><h2>Three monthly milestones</h2><p>Define a deliverable, then plan the individual days.</p></div>
+      <Button variant="secondary" onClick={() => openEditor({ kind: 'quarter' })}>Edit milestones</Button>
+    </div>
+    <div className="month-grid">
+      {months.map((month, index) => {
+        const monthNumber = (q - 1) * 3 + index;
+        const monthProgress = monthStats[index];
+        return <Card className="quarter-milestone" key={month}>
+          <h3>{month}</h3>
+          <p>{saved?.months?.[index] || 'No milestone defined.'}</p>
+          <ProgressBar label={`${monthProgress.completed}/${monthProgress.total} tasks`} value={monthProgress.rate} displayValue={monthProgress.total ? `${monthProgress.rate}%` : '—'} />
+          <Link className="ui-button ui-button--secondary" to={`/dashboard/monthly?month=${monthNumber + 1}`}>Open monthly plan</Link>
+        </Card>;
+      })}
+    </div>
+    <div className="quarter-section-head quarter-scheduled-head">
+      <div><h2>Scheduled work</h2><p>All tasks linked to selected quarter dates.</p></div>
+      <Button variant="secondary" onClick={() => { setTaskEditor({ title: '', date: quarterStart, category: categories[0], goal: '', priority: 'Medium', status: taskStatuses[0], completedOn: '', notes: '' }); setTaskError(''); }}>＋ Schedule task</Button>
+    </div>
+    <Card className="quarter-scheduled-work">
+      {tasks.length ? tasks.map((task) => <div className="quarter-task-row" key={task.id}>
+        <div className="quarter-task-title"><strong>{task.title}</strong><small>{new Date(`${task.date}T00:00:00`).toLocaleDateString('en', { day: 'numeric', month: 'short' })} · {plan.goals.find((goal) => goal.id === task.goal)?.title || 'No linked goal'}</small></div>
+        <span className={`ui-badge quarter-task-status status-${task.status.toLowerCase().replace(' ', '-')}`}>{task.status}</span>
+        <Button className="quarter-task-edit" variant="secondary" aria-label={`Edit ${task.title}`} onClick={() => { setTaskEditor({ ...task }); setTaskError(''); }}>⋯</Button>
+      </div>) : <EmptyState title="No tasks scheduled" description="Start from a monthly milestone and choose a date." />}
+    </Card>
+    <p className="quarter-note">Your quarter plan, goals, and task progress are saved in this browser for your account.</p>
+
+    <Modal open={!!editor} onClose={closeEditor} title={editor?.kind === 'quarter' ? (saved ? `Edit Q${q} plan` : `Create Q${q} plan`) : editor?.goal ? 'Edit quarterly goal' : 'Add quarterly goal'}>
+      {editor && <form className="ui-form" onSubmit={save}>
+        {editor.kind === 'quarter' ? <>
+          <p className="quarter-modal-description">{ranges[q - 1]} 2027 · {quarterDays[q - 1]} days</p>
+          {editor.saveFirst && <p className="quarter-modal-save-first" role="status">Save the quarter plan before adding goals.</p>}
+          <label>Quarter theme<input name="theme" defaultValue={saved?.theme || quarters[q - 1]} placeholder="Your theme" maxLength={120} required autoFocus /></label>
+          <label>Quarter focus<textarea name="focus" defaultValue={saved?.focus || ''} placeholder="What outcomes matter most?" maxLength={1500} rows={3} /></label>
+          <div className="quarter-modal-months">{months.map((month, index) => <label key={month}>{month} milestone<textarea name={`month${index}`} defaultValue={saved?.months?.[index] || ''} placeholder={`Define a specific result for ${month}.`} maxLength={500} rows={3} /></label>)}</div>
+        </> : <>
+          <label>Goal title<input name="title" defaultValue={editor.goal?.title || ''} placeholder="e.g. Complete a React MVP" maxLength={160} required autoFocus /></label>
+          <label>Life area<select name="category" defaultValue={editor.goal?.category || categories[0]}>{categories.map((category) => <option key={category}>{category}</option>)}</select></label>
+          <label>Measurable target / success criteria<textarea name="target" defaultValue={editor.goal?.target || ''} placeholder="A working MVP deployed by the end of March." maxLength={500} required rows={3} /></label>
+        </>}
+        {error && <p role="alert">{error}</p>}
+        <div className={`ui-form__actions${editor.kind === 'goal' && editor.goal ? ' quarter-goal-form-actions' : ''}`}>
+          {editor.kind === 'goal' && editor.goal && <Button type="button" variant="danger" onClick={deleteGoal}>Delete goal</Button>}
+          <Button type="button" variant="secondary" onClick={closeEditor}>Cancel</Button><Button type="submit">{editor.kind === 'quarter' ? 'Save quarter plan' : 'Save goal'}</Button>
+        </div>
+      </form>}
+    </Modal>
+    <TaskEditorModal date={quarterStart} error={taskError} goals={plan.goals} onChange={setTaskEditor} onClose={closeTaskEditor} onDelete={taskEditor?.id ? deleteTask : undefined} onSave={saveTask} task={taskEditor} />
   </section>;
 }

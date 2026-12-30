@@ -2,14 +2,16 @@ import { useCallback, useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../../features/auth/authState.js';
 import Button from '../ui/Button.jsx';
-import Modal from '../ui/Modal.jsx';
 import Toast from '../ui/Toast.jsx';
 import { Icon, Logo } from '../../features/landing/LandingPage.jsx';
-import { planningDate, readPlan } from '../../features/dashboard/planner.js';
+import { planningDate, readPlan, yearlyStatistics } from '../../features/dashboard/planner.js';
+import { updatePlan } from '../../features/quarters/quarterPlan.js';
+import TaskEditorModal from '../../features/daily/TaskEditorModal.jsx';
 
 const links = [
   ['/dashboard', 'home', 'Overview'],
   ['/dashboard/quarters', 'grid', 'Quarter planner'],
+  ['/dashboard/monthly', 'calendar', 'Monthly planner'],
   ['/dashboard/daily', 'check', 'Daily planner'],
   ['/dashboard/reports', 'chart', 'Progress reports'],
   ['/dashboard/reviews', 'review', 'Reviews'],
@@ -25,7 +27,14 @@ export default function AppShell() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => window.localStorage.getItem('quarterpath.sidebar') === 'collapsed');
   const [accountOpen, setAccountOpen] = useState(false);
-  const [taskModalOpen, setTaskModalOpen] = useState(false);
+  const [loadedPlan] = useState(() => {
+    try { return { plan: readPlan(window.localStorage, user) }; }
+    catch (error) { return { error: error.message }; }
+  });
+  const [plan, setPlan] = useState(loadedPlan.plan);
+  const [planError, setPlanError] = useState(loadedPlan.error || '');
+  const [taskEditor, setTaskEditor] = useState(null);
+  const [taskGoals, setTaskGoals] = useState([]);
   const [taskError, setTaskError] = useState('');
   const [toast, setToast] = useState('');
 
@@ -35,8 +44,32 @@ export default function AppShell() {
     const timer = window.setTimeout(() => setToast(''), 2800);
     return () => window.clearTimeout(timer);
   }, [toast]);
+  useEffect(() => {
+    const refreshPlan = () => {
+      try {
+        setPlan(readPlan(window.localStorage, user));
+        setPlanError('');
+      } catch (error) {
+        setPlan(null);
+        setPlanError(error.message);
+      }
+    };
+    window.addEventListener('quarterpath:plan-updated', refreshPlan);
+    window.addEventListener('storage', refreshPlan);
+    return () => {
+      window.removeEventListener('quarterpath:plan-updated', refreshPlan);
+      window.removeEventListener('storage', refreshPlan);
+    };
+  }, [user]);
 
-  const closeTaskModal = useCallback(() => setTaskModalOpen(false), []);
+  const yearly = plan ? yearlyStatistics(plan) : { total: 0, completed: 0, outstanding: 0, rate: 0 };
+  const yearlyProgressText = planError
+    ? `Yearly progress unavailable: ${planError}`
+    : yearly.total
+      ? `${yearly.completed} of ${yearly.total} scheduled tasks completed`
+      : 'No tasks scheduled yet.';
+
+  const closeTaskModal = useCallback(() => { setTaskEditor(null); setTaskError(''); }, []);
 
   function toggleSidebar() {
     setSidebarCollapsed((collapsed) => {
@@ -55,16 +88,32 @@ export default function AppShell() {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.currentTarget));
     if (!values.title.trim()) { setTaskError('Enter a task title.'); return; }
-    if (!/^2027-\d{2}-\d{2}$/.test(values.date)) { setTaskError('Choose a date in 2027.'); return; }
+    if (!isValidPlannerDate(values.date)) { setTaskError('Choose a valid date in 2027.'); return; }
+    if (values.completedOn && !isValidPlannerDate(values.completedOn)) { setTaskError('Choose a valid completion date in 2027.'); return; }
+    const goal = taskGoals.find((item) => item.id === values.goal);
+    if (goal && goal.q !== Math.ceil(Number(values.date.slice(5, 7)) / 3)) { setTaskError('Choose a goal from the same quarter as the task date.'); return; }
     try {
-      const plan = readPlan(window.localStorage, user);
-      const task = { id: window.crypto.randomUUID(), title: values.title.trim(), date: values.date, category: values.category, priority: values.priority, status: values.status, completedOn: values.status === 'Completed' ? values.date : '', goal: '', notes: values.notes.trim() };
-      window.localStorage.setItem(`quarterpath.planner.${user.id}`, JSON.stringify({ ...plan, tasks: [...plan.tasks, task] }));
+      updatePlan(window.localStorage, user, (plan) => {
+        const task = { id: window.crypto.randomUUID(), title: values.title.trim(), date: values.date, category: values.category, priority: values.priority, status: values.status, completedOn: values.status === 'Completed' ? (values.completedOn || values.date) : '', goal: values.goal, notes: values.notes.trim() };
+        return { ...plan, tasks: [...plan.tasks, task] };
+      });
       window.dispatchEvent(new Event('quarterpath:plan-updated'));
-      setTaskModalOpen(false);
+      setTaskEditor(null);
       setTaskError('');
       setToast('Task scheduled.');
     } catch { setTaskError('Unable to save in this browser. Please try again.'); }
+  }
+
+  function openTaskModal() {
+    const date = planningDate(user?.demo);
+    try {
+      setTaskGoals(readPlan(window.localStorage, user).goals);
+      setTaskError('');
+    } catch {
+      setTaskGoals([]);
+      setTaskError('Saved planner data could not be read. Your data has not been changed.');
+    }
+    setTaskEditor({ title: '', date, category: 'Personal', goal: '', priority: 'Medium', status: 'Planned', completedOn: '', notes: '' });
   }
 
   function renderLinks(items) {
@@ -78,7 +127,7 @@ export default function AppShell() {
         <p className="nav-caption">Workspace</p><nav aria-label="Workspace navigation">{renderLinks(links)}</nav>
         <p className="nav-caption">Application</p><nav aria-label="Application navigation">{renderLinks(utilityLinks)}</nav>
         <div className="sidebar-bottom">
-          <div className="year-card"><small>Yearly progress</small><strong>2027</strong><div className="side-progress"><span /></div><span>Your year, one day at a time.</span></div>
+          <div className="year-card"><small>Yearly progress</small><strong>2027</strong><div className="side-progress" role="progressbar" aria-label="Yearly task completion" aria-valuemin={0} aria-valuemax={100} aria-valuenow={yearly.rate} aria-valuetext={yearlyProgressText}><span style={{ width: `${yearly.rate}%` }} /></div><span role={planError ? 'alert' : undefined}>{yearlyProgressText}</span></div>
           <div className="sidebar-profile" title={sidebarCollapsed ? user?.name : undefined}><span>{user?.name?.charAt(0).toUpperCase()}</span><div><strong>{user?.name}</strong><small>{user?.demo ? 'Demo workspace' : 'Personal workspace'}</small></div></div>
         </div>
       </aside>
@@ -86,12 +135,18 @@ export default function AppShell() {
       <main className="app-main">
         <header className="topbar">
           <div className="breadcrumb"><button className="mobile-menu" type="button" onClick={() => setMobileOpen(true)} aria-label="Open navigation">☰</button><span>2027 Workspace</span><i>›</i><strong>{pageNames[location.pathname] || 'Overview'}</strong></div>
-          <div className="top-actions"><span className={`workspace-mode ${user?.demo ? 'workspace-mode--demo' : ''}`}>● {user?.demo ? 'Sample scenario' : 'Personal workspace'}</span><Button className="new-task-button" onClick={() => setTaskModalOpen(true)}>＋ New task</Button><div className="account-menu"><button type="button" className="account-trigger" onClick={() => setAccountOpen((open) => !open)} aria-expanded={accountOpen}><span>{user?.name?.charAt(0).toUpperCase()}</span><b>{user?.name}</b><i>⌄</i></button>{accountOpen && <div className="account-popover"><strong>{user?.name}</strong><small>{user?.email}</small><hr /><button type="button" onClick={handleSignOut}>↪ Log out</button></div>}</div></div>
+          <div className="top-actions"><span className={`workspace-mode ${user?.demo ? 'workspace-mode--demo' : ''}`}>● {user?.demo ? 'Sample scenario' : 'Personal workspace'}</span><Button className="new-task-button" onClick={openTaskModal}>＋ New task</Button><div className="account-menu"><button type="button" className="account-trigger" onClick={() => setAccountOpen((open) => !open)} aria-expanded={accountOpen}><span>{user?.name?.charAt(0).toUpperCase()}</span><b>{user?.name}</b><i className="account-chevron" aria-hidden="true">⌄</i></button>{accountOpen && <div className="account-popover"><strong>{user?.name}</strong><small>{user?.email}</small><hr /><button type="button" onClick={handleSignOut}>↪ Log out</button></div>}</div></div>
         </header>
         <Outlet />
       </main>
-      <Modal open={taskModalOpen} onClose={closeTaskModal} title="Schedule a task"><form className="ui-form" onSubmit={createTask}><label>Task title<input name="title" autoFocus maxLength="160" required placeholder="What needs to be done?" /></label><label>Scheduled date<input name="date" type="date" min="2027-01-01" max="2027-12-31" defaultValue={planningDate(user?.demo)} required /></label><label>Life area<select name="category" defaultValue="Personal"><option>Career</option><option>Health</option><option>Personal</option><option>Family</option><option>Finance</option><option>Relationships</option><option>Learning</option></select></label><div className="task-form-row"><label>Priority<select name="priority" defaultValue="Medium"><option>Low</option><option>Medium</option><option>High</option></select></label><label>Status<select name="status" defaultValue="Planned"><option>Planned</option><option>In progress</option><option>Completed</option></select></label></div><label>Notes<textarea name="notes" rows="3" maxLength="2000" placeholder="Details or expected result" /></label>{taskError && <p role="alert">{taskError}</p>}<div className="ui-form__actions"><Button variant="secondary" type="button" onClick={closeTaskModal}>Cancel</Button><Button type="submit">Create task</Button></div></form></Modal>
+      <TaskEditorModal date={planningDate(user?.demo)} error={taskError} goals={taskGoals} onChange={setTaskEditor} onClose={closeTaskModal} onSave={createTask} task={taskEditor} />
       <Toast message={toast} />
     </div>
   );
+}
+
+function isValidPlannerDate(value) {
+  if (!/^2027-\d{2}-\d{2}$/.test(value || '')) return false;
+  const date = new Date(`${value}T00:00:00`);
+  return date.getFullYear() === 2027 && date.getMonth() + 1 === Number(value.slice(5, 7)) && date.getDate() === Number(value.slice(8, 10));
 }

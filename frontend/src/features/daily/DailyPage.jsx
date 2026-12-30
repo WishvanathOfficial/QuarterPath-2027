@@ -23,7 +23,7 @@ function toISO(date) {
 }
 
 function formatDate(value, options = { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) {
-  return new Date(`${value}T00:00:00`).toLocaleDateString('en', options);
+  return new Date(`${value}T00:00:00`).toLocaleDateString('en-GB', options);
 }
 
 function NewTask(date) {
@@ -100,6 +100,19 @@ function DailyWorkspace({ user, date, params, setParams }) {
     const values = Object.fromEntries(new FormData(event.currentTarget));
     if (!values.title.trim()) {
       setError('Enter a task title.');
+      return;
+    }
+    if (!isValidDate(values.date)) {
+      setError('Choose a valid date in 2027.');
+      return;
+    }
+    if (values.completedOn && !isValidDate(values.completedOn)) {
+      setError('Choose a valid completion date in 2027.');
+      return;
+    }
+    const goal = plan.goals.find((item) => item.id === values.goal);
+    if (goal && goal.q !== Math.ceil(Number(values.date.slice(5, 7)) / 3)) {
+      setError('Choose a goal from the same quarter as the task date.');
       return;
     }
     const task = {
@@ -188,6 +201,7 @@ function DailyWorkspace({ user, date, params, setParams }) {
           })}
         </div>
         <div className="daily-calendar-legend"><span><i className="is-completed" />Completed</span><span><i className="is-outstanding" />Outstanding</span></div>
+        <div className="daily-divider" />
         <div className="daily-date-jump"><label htmlFor="daily-date-jump">Jump to date</label><input id="daily-date-jump" type="date" min="2027-01-01" max="2027-12-31" value={date} onChange={(event) => selectDate(event.target.value)} /></div>
         <div className="daily-divider" />
         <div className="daily-week-head"><div><h3>Selected week</h3><p>Monday to Sunday</p></div></div>
@@ -224,10 +238,10 @@ function DailyWorkspace({ user, date, params, setParams }) {
               <h3><i className={`daily-status-dot status-${status.toLowerCase().replace(' ', '-')}`} />{status}<span>{tasks.length}</span></h3>
               {tasks.length ? tasks.map((task) => <article className="daily-lane-task" key={task.id}>
                 <h4>{task.title}</h4>
-                <span className={`ui-badge ${task.priority === 'High' ? 'ui-badge--gold' : task.priority === 'Low' ? 'ui-badge--green' : ''}`}>{task.priority || 'Medium'} priority</span>
+                <span className={`ui-badge ${task.priority === 'High' ? 'ui-badge--gold' : task.priority === 'Low' ? 'ui-badge--green' : ''}`}>{task.priority || 'Medium'}</span>
                 <p>{task.category}{task.goal ? ` · ${plan.goals.find((goal) => goal.id === task.goal)?.title || 'Linked goal'}` : ''}</p>
                 {task.completedOn && <p>Logged: {formatDate(task.completedOn, { month: 'short', day: 'numeric' })}</p>}
-                <label className="daily-status-select">Status for {task.title}
+                <label className="daily-status-select"><span className="visually-hidden">Status for {task.title}</span>
                   <select value={task.status} onChange={(event) => changeStatus(task, event.target.value)}>{statuses.map((item) => <option key={item}>{item}</option>)}</select>
                 </label>
                 <div className="daily-task-actions"><Button variant="secondary" onClick={() => openEditor(task)}>Edit</Button>{status !== 'Completed' && <Button variant="ghost" onClick={() => changeStatus(task, 'Completed')}>✓ Done</Button>}</div>

@@ -61,6 +61,7 @@ function Dashboard({ user }) {
       const next = { ...latest, tasks: latest.tasks.map((item) => item.id === task.id ? { ...item, status: item.status === 'Completed' ? 'Planned' : 'Completed', completedOn: item.status === 'Completed' ? '' : date } : item) };
       window.localStorage.setItem(`quarterpath.planner.${user.id}`, JSON.stringify(next));
       setPlan(next);
+      window.dispatchEvent(new Event('quarterpath:plan-updated'));
       setMessage(task.status === 'Completed' ? 'Task reopened.' : 'Task completed.');
     } catch { setMessage('Unable to update this task in the browser.'); }
   }

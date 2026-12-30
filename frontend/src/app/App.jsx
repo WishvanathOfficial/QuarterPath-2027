@@ -1,18 +1,15 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import AppShell from '../components/layout/AppShell.jsx';
-import PlaceholderPage from '../components/layout/PlaceholderPage.jsx';
 import DashboardPage from '../features/dashboard/DashboardPage.jsx';
 import LandingPage from '../features/landing/LandingPage.jsx';
 import AuthPage from '../features/auth/AuthPage.jsx';
 import ProtectedRoute from '../features/auth/ProtectedRoute.jsx';
 import QuarterPage from '../features/quarters/QuarterPage.jsx';
 import DailyPage from '../features/daily/DailyPage.jsx';
-
-const routes = [
-  ['reviews', 'Reviews'],
-  ['reports', 'Reports'],
-  ['settings', 'Settings'],
-];
+import MonthlyPage from '../features/monthly/MonthlyPage.jsx';
+import ReportPage from '../features/reports/ReportPage.jsx';
+import ReviewPage from '../features/reviews/ReviewPage.jsx';
+import SettingsPage from '../features/settings/SettingsPage.jsx';
 
 export default function App() {
   return (
@@ -24,10 +21,11 @@ export default function App() {
         <Route path="dashboard" element={<AppShell />}>
           <Route index element={<DashboardPage />} />
           <Route path="quarters" element={<QuarterPage />} />
+          <Route path="monthly" element={<MonthlyPage />} />
           <Route path="daily" element={<DailyPage />} />
-          {routes.map(([path, title]) => (
-            <Route key={path} path={path} element={<PlaceholderPage title={title} />} />
-          ))}
+          <Route path="reports" element={<ReportPage />} />
+          <Route path="reviews" element={<ReviewPage />} />
+          <Route path="settings" element={<SettingsPage />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

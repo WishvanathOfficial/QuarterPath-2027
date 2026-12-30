@@ -1,6 +1,11 @@
 import { readPlan, statistics } from '../dashboard/planner.js';
 
-export const categories = ['Career', 'Health', 'Personal', 'Family', 'Finance', 'Relationships', 'Learning'];
+export const categories = ['Career', 'Learning', 'Health', 'Family', 'Finance', 'Personal', 'Other'];
+export function selectedMonth(value, fallback = 1) {
+  const parsed = Number(value);
+  if (/^(?:[1-9]|1[0-2])$/.test(value || '')) return parsed;
+  return Number.isInteger(fallback) && fallback >= 1 && fallback <= 12 ? fallback : 1;
+}
 export function selectedQuarter(value, fallback = 1) {
   return /^[1-4]$/.test(value || '') ? Number(value) : fallback;
 }

@@ -1,0 +1,63 @@
+.monthly-planner { max-width: 1540px; padding: 23px 0 48px; }
+.monthly-page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 21px; margin-bottom: 23px; }
+.monthly-page-head .eyebrow { margin-bottom: 6px; }
+.monthly-page-head .eyebrow { font-size: 12px; line-height: 18px; }
+.monthly-page-head h1 { font-size: 30px; line-height: 1.15; letter-spacing: -1.1px; }
+.monthly-page-head .lede { margin: 8px 0 0; font-size: 14px; }
+.monthly-head-actions { display: flex; align-items: center; gap: 8px; }
+.monthly-head-actions select { min-width: 140px; min-height: 40px; padding: 8px 38px 8px 11px; appearance: none; border: 1px solid #d9dfd8; border-radius: 8px; color: #27342f; background-color: white; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%2342544a' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; background-size: 16px; font-size: 14px; }
+.monthly-head-actions .ui-button, .monthly-section-head .ui-button, .monthly-milestone-head .ui-button, .monthly-day-list .ui-button { padding-inline: 14.5px; }
+.monthly-notice:empty { display: none; }
+.monthly-error { margin: 0 0 12px; color: #9c402c; font-size: 13px; }
+.monthly-milestone { margin-bottom: 22px; }
+.monthly-milestone-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.monthly-milestone-head { margin-bottom: 16px; }
+.monthly-milestone-head h2 { margin: 0; font-size: 17px; line-height: 1.5; }
+.monthly-section-head h2 { margin: 0; font-size: 19px; line-height: 1.5; letter-spacing: -.5px; }
+.monthly-milestone-copy { margin: 16px 0; color: var(--muted); font-size: 16px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.monthly-milestone .ui-progress { display: flex; flex-direction: column-reverse; margin-top: 0; }
+.monthly-milestone .ui-progress__track span { background: #103e32; }
+.monthly-milestone .ui-progress__label { margin: 0; font-size: 12px; line-height: 18px; }
+.monthly-tabs { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 22px; }
+.monthly-tabs button { padding: 11px 15px; border: 1px solid #dce2da; border-radius: 8px; background: white; font-size: 14px; font-weight: 650; cursor: pointer; }
+.monthly-tabs button.active { border-color: var(--forest); color: white; background: var(--forest); }
+.monthly-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 25px 0 11px; }
+.monthly-day-list { padding: 6px 18px; }
+.page.monthly-planner .monthly-day-list { padding-bottom: 25px; }
+.page.monthly-planner .monthly-day-list.monthly-day-list--empty { padding-bottom: 18px; }
+.monthly-day-list--empty .ui-empty { min-height: 144px; }
+.monthly-day-list--empty .ui-empty > span { display: none; }
+.monthly-day-list--empty .ui-empty strong { font-size: 13px; line-height: 20px; }
+.monthly-day-list--empty .ui-empty p { margin-top: 5px; font-size: 13px; line-height: 20px; }
+.monthly-day-list--empty .ui-empty .ui-button { margin-top: 9px; }
+.monthly-day + .monthly-day { margin-top: 20px; border-top: 1px solid var(--line); }
+.monthly-day { padding: 0; }
+.monthly-day + .monthly-day { padding-top: 20px; }
+.monthly-day-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.monthly-day-head { margin-bottom: 5px; }
+.monthly-day-head h3 { margin: 0; font-size: 16px; line-height: 24px; }
+.monthly-day-head .ui-button { min-height: 30px; padding: 4px 10px; font-size: 12px; }
+.monthly-task-row { min-width: 0; display: flex; align-items: center; gap: 10px; padding: 11.5px 0; border-top: 1px solid #edf0ec; }
+.monthly-task-copy { min-width: 0; flex: 1; }
+.monthly-task-row strong, .monthly-task-row small { display: block; overflow-wrap: anywhere; }
+.monthly-task-row strong { font-size: 14px; line-height: 1.35; }
+.monthly-task-copy.is-completed strong { color: #66746b; text-decoration: line-through; }
+.monthly-task-row small { margin-top: 3px; color: var(--muted); font-size: 12px; }
+.monthly-task-row .monthly-task-complete { width: 23px; min-width: 23px; height: 23px; min-height: 23px; padding: 0; border-color: #d7dfd7; border-radius: 7px; color: white; font-size: 14px; line-height: 1; box-shadow: none; }
+.monthly-task-row .monthly-task-complete.is-completed { border-color: #2e6a48; background: #2e6a48; }
+.monthly-task-priority { flex: none; padding: 5px 9px; border-radius: 20px; color: #58665d; background: #f0f2ed; font-size: 12px; font-weight: 650; }
+.monthly-task-priority.priority-high { color: #8b682d; background: #f8edd5; }
+.monthly-task-priority.priority-low { color: #2e6a48; background: #e1eee6; }
+.monthly-task-row .monthly-task-edit { width: 34px; min-width: 34px; height: 34px; min-height: 34px; padding: 4px; font-size: 17px; }
+.monthly-modal-description { margin: -5px 0 15px; color: var(--muted); font-size: 12px; }
+@media (max-width: 760px) {
+  .monthly-page-head { align-items: flex-start; flex-direction: column; }
+  .monthly-head-actions { width: 100%; }
+  .monthly-head-actions select { min-width: 0; flex: 1; }
+}
+@media (max-width: 560px) {
+  .monthly-task-row { align-items: flex-start; flex-wrap: wrap; }
+  .monthly-task-copy { flex-basis: calc(100% - 64px); }
+  .monthly-task-priority { margin-left: 33px; }
+  .monthly-section-head { align-items: flex-start; }
+}
