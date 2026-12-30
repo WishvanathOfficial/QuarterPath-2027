@@ -96,6 +96,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .dashboard-quarter-scenery { opacity:.5; mask-image:linear-gradient(to bottom,#000 0%,#000 55%,transparent 100%); }.quarter-card--current .dashboard-quarter-scenery { opacity:1; }
 @media (max-width: 1100px) { :root { --workspace-gutter: 20px; } }
 @media (max-width: 560px) { :root { --workspace-gutter: 16px; } }
-.app-shell .app-main > .page { padding-inline: var(--workspace-gutter); }
+.app-shell .app-main > .page { max-width: 1540px; padding-inline: var(--workspace-gutter); }
 .app-shell--collapsed .brand > span .qp-logo-mark { width: 36px; height: 36px; }
 @media (max-width: 820px) { .app-shell--collapsed .sidebar.sidebar--open { transform: translateX(0); } }

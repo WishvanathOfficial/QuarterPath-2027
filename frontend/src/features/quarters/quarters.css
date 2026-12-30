@@ -1,4 +1,4 @@
-.quarter-planner { max-width: 1540px; padding: 23px 0 48px; }
+.quarter-planner { padding: 23px 0 48px; }
 .quarter-page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 21px; margin-bottom: 23px; }
 .quarter-page-head .eyebrow { margin-bottom: 6px; }
 .quarter-page-head .eyebrow { font-size: 12px; line-height: 18px; }
