@@ -1,6 +1,6 @@
 import { errorMessage } from '../../lib/errors';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth, useRequiredUser } from '../../features/auth/authState.js';
 import Button from '../ui/Button';
 import Toast from '../ui/Toast';
@@ -29,6 +29,7 @@ const pageNames = Object.fromEntries(
 );
 
 export default function AppShell() {
+  const navigate = useNavigate();
   const { signOut } = useAuth();
   const user = useRequiredUser();
   const location = useLocation();
@@ -102,7 +103,7 @@ export default function AppShell() {
 
   function handleSignOut() {
     signOut();
-    window.location.replace('/');
+    navigate('/', { replace: true });
   }
 
   function createTask(event: FormEvent<HTMLFormElement>) {

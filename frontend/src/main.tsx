@@ -12,7 +12,7 @@ if (!root) throw new Error('QuarterPath root element is missing.');
 createRoot(root).render(
   <StrictMode>
     <Provider store={store}>
-      <BrowserRouter>
+      <BrowserRouter basename={import.meta.env.BASE_URL}>
         <PlannerSync />
         <App />
       </BrowserRouter>

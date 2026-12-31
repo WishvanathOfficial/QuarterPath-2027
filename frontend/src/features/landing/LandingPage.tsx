@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/authState.js';
 import './landing.scss';
 
@@ -98,6 +98,7 @@ export function Icon({ name, size = 20 }: { name: string; size?: number }) {
 }
 
 export default function LandingPage() {
+  const navigate = useNavigate();
   const { user, signInDemo, signOut } = useAuth();
   const pageRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState('quarters');
@@ -132,7 +133,7 @@ export default function LandingPage() {
   }, []);
   async function exploreDemo() {
     await signInDemo();
-    window.location.assign('/dashboard');
+    navigate('/dashboard');
   }
 
   return (
