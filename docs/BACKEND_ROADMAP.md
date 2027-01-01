@@ -42,3 +42,19 @@ RoutineMate supplies the organizational pattern: thin routes, request validation
 - Document setup, migration and seeder commands, environment variables, deployment and rollback, and the public demo boundary.
 
 **Suggested order:** complete and review one stage at a time. The first backend implementation task is the schema gap review and migration plan in Stage 1.
+
+## API integration worklist
+
+The [schema gap review](BACKEND_SCHEMA_GAP_REVIEW.md) is complete. The database and API cutover have not started. Follow RoutineMate's feature API → typed mapper → Redux thunk → slice/selector → screen pattern, and its backend route → validator → controller → service → model pattern. Apply strict typing, request validation, ownership checks, small migrations, and meaningful tests.
+
+1. **Contract:** Specify request and response types for plans, quarters, monthly milestones, goals, tasks, reviews, dashboard, reports, and backup. Map browser statuses, priorities, IDs, and date-only completion values explicitly. Define review period keys, selected dates, and safe full-plan replacement.
+2. **Database:** Add reversible migrations for monthly milestones, task category, review date identity, and refresh sessions. Align models and associations. Check migrations on empty and existing disposable databases, including undo and reapply. Add development/test seeders separately; leave the public demo seed in the browser.
+3. **Authentication:** Implement register, login, refresh, logout, and current-user routes. Hash passwords on the server, rotate and revoke refresh sessions, keep access credentials in frontend memory, and require ownership on every planner query. A saved browser session is not server authentication.
+4. **Plan and quarters:** Implement annual plan read/create/update, quarter theme/focus, and three monthly milestones. Wire the dashboard, quarter, and monthly screens through typed API methods and Redux thunks for server users. Test navigation, save, reload, and account separation.
+5. **Goals and tasks:** Implement goal and task CRUD, calendar queries, and completion-date changes. Validate that a linked goal belongs to the same user's plan and quarter. Match current goal deletion behavior by unlinking its tasks. Wire the daily and monthly interactions; test edits, deletes, dates, and failed saves.
+6. **Reviews and reports:** Implement canonical weekly/monthly/quarterly/annual review upsert and history, then dashboard/report calculations matching current UI definitions. Test weeks crossing a year boundary and empty plans. Wire review and report screens.
+7. **Backup and account migration:** Add validated JSON export/import with preview, conflict handling, transaction, and idempotent retry. Existing local users must establish a server password; browser SHA-256 digests cannot serve as server password hashes. Keep browser backups until users verify imported data.
+8. **Public deployment:** Host API and database separately from GitHub Pages. Verify the chosen domain and refresh-cookie arrangement in real browsers; cross-site cookies may require a same-site domain/proxy or special cookie settings and browser compatibility checks. Configure HTTPS, CORS, CSRF protection where applicable, production secrets, rate limits, migrations, backups, logging, and CI checks.
+9. **Final regression:** Exercise sign-up, sign-in, every planner feature, import/export, refresh/logout, account isolation, and Explore demo with the API both available and unavailable. Preserve demo storage and behavior throughout all earlier tasks.
+
+Complete and review each item before the next. The immediate next item is the typed API/data contract in item 1.
