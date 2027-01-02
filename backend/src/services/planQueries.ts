@@ -94,7 +94,12 @@ export function reports(plan: AnnualSnapshot, { query }: z.output<typeof validat
   };
 }
 
-export function csv(plan: AnnualSnapshot, { query }: z.output<typeof validators.reports>) {
+export function csv(plan: AnnualSnapshot, { query }: z.output<typeof validators.csv>) {
+  if (query.version !== undefined && query.version !== plan.version)
+    throw Object.assign(new Error('Your plan changed. Reload the report before exporting.'), {
+      status: 409,
+      code: 'VERSION_CONFLICT',
+    });
   const goals = new Map(plan.goals.map((goal) => [goal.id, goal.title]));
   const rows = [
     [

@@ -1,10 +1,12 @@
 import { createSlice } from '@reduxjs/toolkit';
 import { sessionExpired } from '../auth/auth.slice';
 import { signIn, signInDemo, signOut, signUp } from '../auth/auth.thunks';
-import { loadPlan, savePlan } from './planner.thunks';
-import type { Plan } from './planner.types';
+import { loadReport, downloadCsv, loadPlan, savePlan } from './planner.thunks';
+import type { Plan, ReportQuery, ReportMetrics } from './planner.types';
 
 export interface PlannerState {
+  report?: { query: ReportQuery; requestId?: string; metrics?: ReportMetrics; error?: string };
+  csvRequest?: string;
   requestId?: string;
   ownerId: string | null;
   plan: Plan | null;
@@ -22,6 +24,32 @@ const plannerSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
+      .addCase(loadReport.pending, (state, action) => {
+        state.report = { query: action.meta.arg, requestId: action.meta.requestId };
+      })
+      .addCase(loadReport.fulfilled, (state, action) => {
+        if (
+          state.report?.requestId === action.meta.requestId &&
+          state.plan?.version === action.meta.arg.version
+        )
+          state.report = { query: action.meta.arg, metrics: action.payload };
+      })
+      .addCase(loadReport.rejected, (state, action) => {
+        if (state.report?.requestId === action.meta.requestId)
+          state.report = {
+            query: action.meta.arg,
+            error: String(action.payload ?? action.error.message),
+          };
+      })
+      .addCase(downloadCsv.pending, (state, action) => {
+        state.csvRequest = action.meta.requestId;
+      })
+      .addCase(downloadCsv.fulfilled, (state, action) => {
+        if (state.csvRequest === action.meta.requestId) delete state.csvRequest;
+      })
+      .addCase(downloadCsv.rejected, (state, action) => {
+        if (state.csvRequest === action.meta.requestId) delete state.csvRequest;
+      })
       .addCase(loadPlan.pending, (state, action) => {
         if (state.ownerId !== action.meta.arg.id) state.plan = null;
         state.requestId = action.meta.requestId;

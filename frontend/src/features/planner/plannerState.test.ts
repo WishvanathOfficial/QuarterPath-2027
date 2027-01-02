@@ -110,8 +110,65 @@ test('server accounts share a refresh, reject stale responses and leave browser 
   );
   assert.equal(store.getState().planner.error, 'Reload plan');
   assert.equal(store.getState().planner.plan?.vision, 'Original');
+  const { downloadCsv, loadReport } = await import('./planner.thunks');
+  let releaseReport!: () => void;
+  const slow = new Promise<void>((resolve) => {
+    releaseReport = resolve;
+  });
+  apiClient.defaults.adapter = async (config) => {
+    const period = config.params.period;
+    if (period === 'Q1') await slow;
+    return {
+      data: { data: { period, version: period === 'Q3' ? 2 : 1 } },
+      config,
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+    };
+  };
+  const reportQuery = { owner: user.id, version: 1, asOf: '2027-06-30' };
+  const firstReport = store.dispatch(loadReport({ ...reportQuery, period: 'Q1' }));
+  await store.dispatch(loadReport({ ...reportQuery, period: 'Q2' })).unwrap();
+  releaseReport();
+  await firstReport;
+  assert.equal(store.getState().planner.report?.metrics?.period, 'Q2');
+  await store.dispatch(loadReport({ ...reportQuery, period: 'Q3' }));
+  assert.match(store.getState().planner.report?.error ?? '', /plan changed/);
+  assert.equal(store.getState().planner.report?.metrics, undefined);
+  const arg = { user, version: 1, period: 'Q2' as const };
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let calls = 0;
+  apiClient.defaults.adapter = async (config) => {
+    if (config.url?.endsWith('/export.csv')) {
+      calls++;
+      assert.equal(config.params.period, 'Q2');
+      assert.equal(config.params.version, 1);
+      if (calls === 1) throw new Error('Download failed');
+      if (calls === 3) await pending;
+      return {
+        data: '"Task","Date"',
+        status: 200,
+        statusText: 'OK',
+        config,
+        headers: { 'content-type': 'text/csv' },
+      };
+    }
+    return { data: { data: snapshot }, status: 200, statusText: 'OK', config, headers: {} };
+  };
+  assert.equal((await store.dispatch(downloadCsv(arg))).payload, 'Download failed');
+  assert.equal(await store.dispatch(downloadCsv(arg)).unwrap(), '"Task","Date"');
+  const blocked = store.dispatch(downloadCsv(arg));
+  assert.ok(store.getState().planner.csvRequest);
+  await store.dispatch(downloadCsv(arg));
+  assert.equal(calls, 3);
   const late = store.dispatch(loadPlan(user));
   await store.dispatch(signOut(user)).unwrap();
+  release();
+  assert.match(String((await blocked).payload), /Session changed/);
+  assert.equal(store.getState().planner.csvRequest, undefined);
   await late;
   assert.equal(store.getState().planner.plan, null);
   assert.equal(storage.getItem('quarterpath.planner.server'), null);

@@ -64,22 +64,48 @@ export async function authenticate(
   return data.user;
 }
 
-export async function accountRequest<T>(owner: string, config: AxiosRequestConfig) {
+async function accountResponse<T>(owner: string, config: AxiosRequestConfig) {
+  const current = generation;
   const active = session;
   if (!active || active.user.id !== owner) throw new Error('Please sign in again.');
-  const send = (token: string) =>
-    apiClient.request<{ data: T }>({ ...config, headers: { Authorization: 'Bearer ' + token } });
+  const checkOwner = () => {
+    if (generation !== current || session?.user.id !== owner)
+      throw new Error('Session changed. Please sign in again.');
+  };
+  const send = async (token: string) => {
+    const response = await apiClient.request<T>({
+      ...config,
+      headers: { Authorization: 'Bearer ' + token },
+    });
+    checkOwner();
+    return response;
+  };
   try {
-    return (await send(active.accessToken)).data.data;
+    return await send(active.accessToken);
   } catch (error) {
     if (!axios.isAxiosError(error) || error.response?.status !== 401) throw error;
+    checkOwner();
     if (session === active) {
       refreshing ??= authenticate('refresh', undefined, owner).finally(() => {
-        refreshing = undefined;
+        if (current === generation) refreshing = undefined;
       });
       await refreshing;
     }
     if (!session || session.user.id !== owner) throw new Error('Please sign in again.');
-    return (await send(session.accessToken)).data.data;
+    checkOwner();
+    return send(session.accessToken);
   }
+}
+
+export async function accountRequest<T>(owner: string, config: AxiosRequestConfig) {
+  return (await accountResponse<{ data: T }>(owner, config)).data.data;
+}
+export async function accountCsv(owner: string, config: AxiosRequestConfig) {
+  const response = await accountResponse<string>(owner, config);
+  if (
+    typeof response.data !== 'string' ||
+    !/^text\/csv(?:;|$)/i.test(String(response.headers['content-type'] ?? ''))
+  )
+    throw new Error('The server did not return a CSV report.');
+  return response.data;
 }

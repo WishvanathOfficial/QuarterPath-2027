@@ -1,4 +1,5 @@
-import { accountRequest } from '../../lib/apiClient';
+import type { ReportMetrics, ReportPeriod, ReportQuery } from './planner.types';
+import { accountCsv, accountRequest } from '../../lib/apiClient';
 import { readPlan } from '../dashboard/planner.js';
 import type { SessionUser } from '../auth/auth.types';
 import type { Plan, QuarterPlan, Goal, Task, Review } from './planner.types';
@@ -76,6 +77,19 @@ export type Edit =
   | { kind: 'milestone'; quarter: number; month: number };
 
 export const plannerApi = {
+  async report({ owner, period, asOf, version }: ReportQuery) {
+    const result = await accountRequest<ReportMetrics>(owner, {
+      url: path + '/reports',
+      params: { period, asOf },
+    });
+    if (result.version !== version || result.period !== period)
+      throw new Error('Your plan changed. Reload the report to see the latest data.');
+    return result;
+  },
+  csv(user: SessionUser, period: ReportPeriod, version: number) {
+    if (user.demo) throw new Error('Demo reports stay in your browser.');
+    return accountCsv(user.id, { url: path + '/export.csv', params: { period, version } });
+  },
   export(user: SessionUser) {
     if (user.demo) return Promise.resolve(readPlan(window.localStorage, user));
     return accountRequest<Plan>(user.id, { url: path + '/export.json' });

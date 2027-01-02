@@ -1,9 +1,12 @@
-import { useState } from 'react';
+import { useAppDispatch, useAppSelector } from '../../app/hooks';
+import { downloadCsv, loadReport, loadPlan } from '../planner/planner.thunks';
+import { selectExportingCsv, selectReport } from '../planner/planner.selectors';
+import { useState, useEffect, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useRequiredUser } from '../auth/authState.js';
 import { planningDate, statistics } from '../dashboard/planner.js';
 import { usePlanEditor } from '../planner/usePlanState';
-import type { Task } from '../planner/planner.types';
+import type { Task, ReportPeriod } from '../planner/planner.types';
 import { categories, selectedQuarter } from '../quarters/quarterPlan.js';
 import Button from '../../components/ui/Button';
 import Card from '../../components/ui/Card';
@@ -27,6 +30,8 @@ function csvCell(value: unknown) {
 }
 
 export default function ReportPage() {
+  const dispatch = useAppDispatch();
+  const exporting = useAppSelector(selectExportingCsv);
   const user = useRequiredUser();
   const [params, setParams] = useSearchParams();
   const [error, setError] = useState('');
@@ -37,6 +42,28 @@ export default function ReportPage() {
       : String(selectedQuarter(params.get('period'), fallbackQuarter));
   const { plan, failure } = usePlanEditor(user);
 
+  const period: ReportPeriod = selected === 'all' ? 'annual' : (('Q' + selected) as ReportPeriod);
+  const referenceDate = planningDate(user.demo);
+  const query = useMemo(
+    () =>
+      user.demo || !plan?.version
+        ? null
+        : { owner: user.id, version: plan.version, period, asOf: referenceDate },
+    [user.demo, user.id, plan?.version, period, referenceDate],
+  );
+  const cached = useAppSelector(selectReport);
+  const current =
+    query &&
+    cached?.query.owner === query.owner &&
+    cached.query.version === query.version &&
+    cached.query.period === period &&
+    cached.query.asOf === referenceDate
+      ? cached
+      : undefined;
+  useEffect(() => {
+    if (query && !current) void dispatch(loadReport(query));
+  }, [dispatch, query, current]);
+  const metrics = current?.metrics;
   if (!plan)
     return (
       <section className="page">
@@ -53,29 +80,39 @@ export default function ReportPage() {
           (task) => Math.ceil(Number(task.date.slice(5, 7)) / 3) === Number(selected),
         );
   const totals =
+    metrics ??
     (selected === 'all'
       ? plan.dashboard?.annual
-      : plan.dashboard?.quarters[Number(selected) - 1]) ?? statistics(tasks);
-  const referenceDate = planningDate(user.demo);
+      : plan.dashboard?.quarters[Number(selected) - 1]) ??
+    statistics(tasks);
+
   const dueTasks = tasks.filter((task) => task.date <= referenceDate);
-  const dueStats = statistics(dueTasks);
-  const overdue = dueTasks.filter(
-    (task) => task.date < referenceDate && task.status !== 'Completed',
-  ).length;
+  const dueStats = metrics?.due ?? statistics(dueTasks);
+  const overdue =
+    metrics?.overdue ??
+    dueTasks.filter((task) => task.date < referenceDate && task.status !== 'Completed').length;
   const monthIndexes =
     selected === 'all'
       ? Array.from({ length: 12 }, (_, index) => index)
       : Array.from({ length: 3 }, (_, index) => (Number(selected) - 1) * 3 + index);
   const monthly = monthIndexes.map((month) => {
     const monthTasks = tasks.filter((task) => Number(task.date.slice(5, 7)) - 1 === month);
-    return { month, tasks: monthTasks, ...statistics(monthTasks) };
+    return {
+      ...(metrics?.months.find((item) => item.month === month + 1) ?? statistics(monthTasks)),
+      month,
+      tasks: monthTasks,
+    };
   });
   const maxMonthly = Math.max(1, ...monthly.map((item) => item.total));
-  const categoriesByStats = categories.map((category) => {
-    const areaTasks = tasks.filter((task) => task.category === category);
-    return { category, ...statistics(areaTasks) };
-  });
-  const statusCounts = statusNames.map((status) => reportStatusCount(tasks, status));
+  const categoriesByStats =
+    metrics?.categories ??
+    categories.map((category) => {
+      const areaTasks = tasks.filter((task) => task.category === category);
+      return { category, ...statistics(areaTasks) };
+    });
+  const statusCounts = metrics
+    ? [metrics.statuses.completed, metrics.statuses.in_progress, metrics.statuses.planned]
+    : statusNames.map((status) => reportStatusCount(tasks, status));
   const statusValues = statusCounts.map((count) =>
     totals.total ? (count / totals.total) * 100 : 0,
   );
@@ -85,12 +122,14 @@ export default function ReportPage() {
   }, []);
   const completionMonths = monthIndexes.map((month) => ({
     month,
-    count: plan.tasks.filter(
-      (task) =>
-        task.status === 'Completed' &&
-        task.completedOn &&
-        Number(task.completedOn.slice(5, 7)) - 1 === month,
-    ).length,
+    count:
+      metrics?.months.find((item) => item.month === month + 1)?.completedInMonth ??
+      plan.tasks.filter(
+        (task) =>
+          task.status === 'Completed' &&
+          task.completedOn &&
+          Number(task.completedOn.slice(5, 7)) - 1 === month,
+      ).length,
   }));
   const maxCompletions = Math.max(1, ...completionMonths.map((item) => item.count));
   const periodLabel =
@@ -102,8 +141,8 @@ export default function ReportPage() {
     setParams({ period: value });
   }
 
-  function exportCsv() {
-    if (!plan) return;
+  function demoCsv() {
+    if (!plan) return '';
     const rows = [
       [
         'Task',
@@ -131,11 +170,24 @@ export default function ReportPage() {
           task.notes,
         ]),
     ];
+    return rows.map((row) => row.map(csvCell).join(',')).join('\r\n');
+  }
+  async function exportCsv() {
+    if (!plan || exporting) return;
+    setError('');
     try {
-      const blob = new Blob(
-        [`\ufeff${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}`],
-        { type: 'text/csv;charset=utf-8' },
-      );
+      const csv = user.demo
+        ? demoCsv()
+        : await dispatch(
+            downloadCsv({
+              user,
+              period,
+              version: plan.version!,
+            }),
+          ).unwrap();
+      const blob = new Blob(['\ufeff' + csv.replace(/^\ufeff/, '')], {
+        type: 'text/csv;charset=utf-8',
+      });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
@@ -145,8 +197,10 @@ export default function ReportPage() {
       anchor.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       setError('');
-    } catch {
-      setError('Unable to export the report in this browser.');
+    } catch (reason) {
+      setError(
+        typeof reason === 'string' ? reason : 'Unable to export the report in this browser.',
+      );
     }
   }
 
@@ -167,6 +221,7 @@ export default function ReportPage() {
           <select
             id="report-period"
             value={selected}
+            disabled={exporting}
             onChange={(event) => setPeriod(event.target.value)}
           >
             <option value="all">Full year 2027</option>
@@ -176,12 +231,25 @@ export default function ReportPage() {
               </option>
             ))}
           </select>
-          <Button variant="secondary" onClick={exportCsv}>
-            Export CSV
+          <Button
+            variant="secondary"
+            onClick={exportCsv}
+            disabled={exporting}
+            aria-busy={exporting}
+          >
+            {exporting ? 'Exporting…' : 'Export CSV'}
           </Button>
           <Button onClick={() => window.print()}>Print report</Button>
         </div>
       </div>
+      {current?.requestId && <p role="status">Updating report…</p>}
+      {current?.error && query && (
+        <div role="alert">
+          <p>{current.error} Showing the loaded plan.</p>
+          <Button onClick={() => dispatch(loadReport(query))}>Retry report</Button>
+          <Button onClick={() => dispatch(loadPlan(user))}>Reload plan</Button>
+        </div>
+      )}
       {error && (
         <p className="reports-error" role="alert">
           {error}

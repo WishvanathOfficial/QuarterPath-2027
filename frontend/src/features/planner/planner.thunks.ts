@@ -2,7 +2,7 @@ import { createAsyncThunk } from '@reduxjs/toolkit';
 import type { RootState } from '../../app/store';
 import type { SessionUser } from '../auth/auth.types';
 import { type Edit, plannerApi } from './planner.api';
-import type { Plan } from './planner.types';
+import type { Plan, ReportPeriod, ReportQuery } from './planner.types';
 
 import { errorMessage as rejection } from '../../lib/errors';
 
@@ -60,5 +60,59 @@ export const previewPlan = createAsyncThunk(
     } catch (error) {
       return rejectWithValue(rejection(error));
     }
+  },
+);
+
+export const downloadCsv = createAsyncThunk(
+  'planner/csv',
+  async (
+    { user, period, version }: { user: SessionUser; period: ReportPeriod; version: number },
+    { rejectWithValue },
+  ) => {
+    try {
+      return await plannerApi.csv(user, period, version);
+    } catch (error) {
+      return rejectWithValue(rejection(error));
+    }
+  },
+  {
+    condition: ({ user, version }, { getState }) => {
+      const { planner, auth } = getState() as RootState;
+      return (
+        !user.demo &&
+        auth.user?.id === user.id &&
+        planner.ownerId === user.id &&
+        planner.plan?.version === version &&
+        !planner.csvRequest
+      );
+    },
+  },
+);
+
+export const loadReport = createAsyncThunk(
+  'planner/report',
+  async (query: ReportQuery, { rejectWithValue }) => {
+    try {
+      return await plannerApi.report(query);
+    } catch (error) {
+      return rejectWithValue(rejection(error));
+    }
+  },
+  {
+    condition: (query, { getState }) => {
+      const { auth, planner } = getState() as RootState;
+      return (
+        !auth.user?.demo &&
+        auth.user?.id === query.owner &&
+        planner.ownerId === query.owner &&
+        planner.plan?.version === query.version &&
+        !(
+          planner.report?.requestId &&
+          planner.report.query.period === query.period &&
+          planner.report.query.version === query.version &&
+          planner.report.query.asOf === query.asOf
+        )
+      );
+    },
   },
 );

@@ -12,8 +12,8 @@
     "build": "npm run build -w frontend && npm run build -w backend",
     "lint": "npm run lint -w frontend && npm run lint -w backend",
     "typecheck": "npm run typecheck -w frontend && npm run typecheck -w backend",
-    "format": "prettier --write \"frontend/src/**/*.{ts,tsx,scss}\" \"backend/src/**/*.ts\" \"backend/tests/**/*.ts\"",
-    "format:check": "prettier --check \"frontend/src/**/*.{ts,tsx,scss}\" \"backend/src/**/*.ts\" \"backend/tests/**/*.ts\"",
+    "format": "prettier --write \"frontend/src/**/*.{ts,tsx,scss}\" \"backend/{src,tests,scripts}/**/*.{ts,cts}\" \"backend/eslint.config.ts\"",
+    "format:check": "prettier --check \"frontend/src/**/*.{ts,tsx,scss}\" \"backend/{src,tests,scripts}/**/*.{ts,cts}\" \"backend/eslint.config.ts\"",
     "prepare": "husky",
     "test": "npm run test -w frontend && npm run test -w backend",
     "db:migrate": "npm run db:migrate -w backend",
@@ -32,8 +32,8 @@
       "prettier --write"
     ],
     "frontend/src/**/*.scss": "prettier --write",
-    "backend/{src,tests}/**/*.{ts,js,cjs}": [
-      "eslint --fix --config backend/eslint.config.js",
+    "backend/**/*.{ts,cts}": [
+      "eslint --fix --config backend/eslint.config.ts",
       "prettier --write"
     ],
     "*.{json,md}": "prettier --write"

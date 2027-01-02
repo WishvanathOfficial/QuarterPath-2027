@@ -1,12 +1,12 @@
-'use strict';
+import type { QueryInterface } from 'sequelize';
 
-const bcrypt = require('bcryptjs');
+import bcrypt from 'bcryptjs';
 
 const userId = '917ad82e-2e3e-4b6c-83b8-d8381740f001';
 const planId = '917ad82e-2e3e-4b6c-83b8-d8381740f002';
 
-module.exports = {
-  async up(queryInterface) {
+export = {
+  async up(queryInterface: QueryInterface) {
     if (
       !['development', 'test'].includes(process.env.NODE_ENV || '') ||
       !process.env.DEV_SEED_PASSWORD
@@ -38,7 +38,7 @@ module.exports = {
       },
     ]);
   },
-  async down(queryInterface) {
+  async down(queryInterface: QueryInterface) {
     await queryInterface.bulkDelete('users', { id: userId });
   },
 };

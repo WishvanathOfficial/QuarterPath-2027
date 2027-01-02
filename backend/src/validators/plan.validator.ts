@@ -136,6 +136,16 @@ export const reports = snapshot.extend({
     asOf: date2027.optional(),
   }),
 });
+export const csv = reports.extend({
+  query: reports.shape.query.extend({
+    version: z
+      .string()
+      .regex(/^[1-9]\d*$/)
+      .transform(Number)
+      .pipe(z.number().int().positive())
+      .optional(),
+  }),
+});
 const externalId = z.string().min(1).max(128);
 const backupGoal = z.strictObject({
   id: externalId,

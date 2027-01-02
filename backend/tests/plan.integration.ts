@@ -120,7 +120,40 @@ test('owned annual snapshots, quarter replacements and independent month writes'
       (await get('/tasks?from=2027-07-01&to=2027-07-31&by=completedOn')).body.data.total,
       1,
     );
-    assert.equal((await get('/reports?period=Q2')).body.data.rate, 100);
+    const q2Report = (await get('/reports?period=Q2&asOf=2027-06-30')).body.data;
+    assert.equal(q2Report.rate, 100);
+    assert.equal(q2Report.due.completed, 1);
+    assert.equal(q2Report.overdue, 0);
+    assert.equal(q2Report.goals[0].completed, 1);
+    assert.equal(q2Report.months[2].completedInMonth, 0);
+    const third = (await get('/reports?period=Q3')).body.data;
+    assert.equal(third.total, 0);
+    assert.equal(third.months[0].completedInMonth, 1);
+    assert.deepEqual((await get('/dashboard')).body.data.quarters[1], q2Report.due);
+    assert.equal((await get(q + '/goals?limit=1')).body.data.items[0].id, goal.id);
+    assert.deepEqual((await get(q + '/goals?limit=1&offset=1')).body.data.items, []);
+    const otherGoals = await request(app)
+      .get(path + q + '/goals')
+      .set('Authorization', b)
+      .expect(200);
+    assert.equal(otherGoals.body.data.total, 0);
+    const otherCsv = await request(app)
+      .get(path + '/export.csv')
+      .set('Authorization', b)
+      .expect(200);
+    assert.doesNotMatch(otherCsv.text, /"Read"/);
+    const csv = await get('/export.csv?period=Q2&version=8');
+    assert.match(csv.headers['content-type'], /^text\/csv/);
+    assert.match(csv.text, /"Read","2027-06-30","Q2","Study"/);
+    assert.doesNotMatch((await get('/export.csv?period=Q3')).text, /"Read"/);
+    await request(app)
+      .get(path + '/export.csv?version=7')
+      .set('Authorization', a)
+      .expect(409);
+    await request(app)
+      .get(path + '/export.csv?version=0')
+      .set('Authorization', a)
+      .expect(400);
     const review = { selectedDate: '2027-01-01', wins: 'Read', challenges: '', nextSteps: '' };
     await put('/reviews/weekly', { ...review, version: 8 }).expect(200);
     await put('/reviews/weekly', { ...review, version: 9, selectedDate: '2027-01-03' }).expect(200);

@@ -49,3 +49,20 @@ export interface Plan {
   reviews: Review[];
   tasks: Task[];
 }
+
+export type ReportPeriod = 'annual' | 'Q1' | 'Q2' | 'Q3' | 'Q4';
+export interface ReportQuery {
+  owner: string;
+  version: number;
+  period: ReportPeriod;
+  asOf: string;
+}
+export interface ReportMetrics extends Totals {
+  version: number;
+  period: ReportPeriod;
+  due: Totals;
+  overdue: number;
+  months: (Totals & { month: number; completedInMonth: number })[];
+  categories: (Totals & { category: string })[];
+  statuses: Record<'completed' | 'in_progress' | 'planned', number>;
+}

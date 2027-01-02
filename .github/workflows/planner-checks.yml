@@ -45,5 +45,5 @@ jobs:
           for i in 1 2 3 4; do npm run db:migrate:undo; done
           npm run db:migrate
           cd backend
-          ../node_modules/.bin/sequelize-cli db:migrate:status --config src/config/sequelize-cli.cjs --migrations-path src/migrations
+          npm run db:status
       - run: npm run test:db -w backend

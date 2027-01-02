@@ -7,12 +7,7 @@ import prettier from 'eslint-config-prettier';
 export default [
   { ignores: ['coverage', 'dist'] },
   {
-    files: ['**/*.js'],
-    languageOptions: { ecmaVersion: 2022, sourceType: 'module', globals: globals.node },
-    rules: { ...js.configs.recommended.rules, 'no-unused-vars': ['error', { argsIgnorePattern: '^_' }] },
-  },
-  {
-    files: ['src/**/*.ts', 'tests/**/*.ts'],
+    files: ['**/*.{ts,cts}'],
     languageOptions: { parser: tsParser, globals: globals.node },
     plugins: { '@typescript-eslint': tsPlugin },
     rules: {
@@ -22,9 +17,5 @@ export default [
       'no-unused-vars': 'off',
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
     },
-  },
-  {
-    files: ['src/migrations/*.cjs', 'src/config/*.cjs'],
-    languageOptions: { sourceType: 'commonjs' },
   },
 ];

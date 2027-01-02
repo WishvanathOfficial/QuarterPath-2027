@@ -57,4 +57,4 @@ export const dashboard = endpoint(schemas.snapshot, undefined, (plan) => ({
 export const download = endpoint(schemas.snapshot, undefined, exportBackup);
 export const preview = endpoint(schemas.preview, undefined, previewBackup);
 export const restore = endpoint(schemas.restore, (input) => ({ kind: 'restore', input }));
-export const csv = endpoint(schemas.reports, undefined, queries.csv);
+export const csv = endpoint(schemas.csv, undefined, queries.csv);

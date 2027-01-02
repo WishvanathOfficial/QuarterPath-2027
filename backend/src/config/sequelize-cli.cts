@@ -1,4 +1,4 @@
-require('dotenv').config();
+import 'dotenv/config';
 
 const shared = {
   username: process.env.DB_USER || 'root',
@@ -6,7 +6,7 @@ const shared = {
   database: process.env.DB_NAME || 'quarterpath',
   host: process.env.DB_HOST || '127.0.0.1',
   port: Number(process.env.DB_PORT || 3306),
-  dialect: 'mysql',
+  dialect: 'mysql' as const,
   dialectOptions: ['localhost', '127.0.0.1', '::1'].includes(
     String(process.env.DB_HOST || '127.0.0.1').toLowerCase(),
   )
@@ -15,4 +15,8 @@ const shared = {
   migrationStorageTableName: 'sequelize_meta',
 };
 
-module.exports = { development: shared, test: { ...shared, database: `${shared.database}_test` }, production: shared };
+export = {
+  development: shared,
+  test: { ...shared, database: `${shared.database}_test` },
+  production: shared,
+};

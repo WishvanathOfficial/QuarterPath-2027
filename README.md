@@ -19,7 +19,7 @@ quarterpath/
 
 The frontend and backend are sibling applications. The root workspace coordinates them. GitHub Pages deploys only the frontend; the current backend exposes health and planner summary endpoints and will be expanded in stages.
 
-Server accounts save the annual vision, quarter plans, milestones, goals, tasks and reviews in MySQL. Reports and backups use the signed-in account. Explore demo stays entirely in browser storage. To migrate a local profile, sign in to a server account with the same email and use **Settings & data → Recover an old browser plan** in the original browser. Keep the downloaded copy and check the preview before replacing anything. The TypeScript backend separates routes, controllers, services, models, migrations, and seeders. Database migrations and seeders remain CommonJS files for Sequelize CLI compatibility.
+Server accounts save the annual vision, quarter plans, milestones, goals, tasks and reviews in MySQL. Reports and backups use the signed-in account. Explore demo stays entirely in browser storage. To migrate a local profile, sign in to a server account with the same email and use **Settings & data → Recover an old browser plan** in the original browser. Keep the downloaded copy and check the preview before replacing anything. The TypeScript backend separates routes, controllers, services, models, migrations, and seeders. Backend source and tooling use TypeScript. Database scripts compile TypeScript (.cts) to CommonJS in dist for Sequelize CLI, preserving existing migration names. Run `npm run db:status -w backend` to check migration history. Never edit generated output.
 
 ## Prerequisites
 

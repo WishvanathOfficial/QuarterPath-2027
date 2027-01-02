@@ -1,7 +1,7 @@
-'use strict';
+import type { QueryInterface } from 'sequelize';
 
-module.exports = {
-  async up(queryInterface, Sequelize) {
+export = {
+  async up(queryInterface: QueryInterface, Sequelize: typeof import('sequelize').DataTypes) {
     await queryInterface.createTable('monthly_milestones', {
       id: { type: Sequelize.UUID, allowNull: false, primaryKey: true },
       quarter_id: {
@@ -38,7 +38,7 @@ module.exports = {
       allowNull: true,
     });
   },
-  async down(queryInterface) {
+  async down(queryInterface: QueryInterface) {
     await queryInterface.removeColumn('reviews', 'period_key');
     await queryInterface.removeColumn('reviews', 'selected_date');
     await queryInterface.removeColumn('tasks', 'completed_on');

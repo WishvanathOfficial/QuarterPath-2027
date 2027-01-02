@@ -1,7 +1,7 @@
-'use strict';
+import type { QueryInterface } from 'sequelize';
 
-module.exports = {
-  async up(queryInterface, Sequelize) {
+export = {
+  async up(queryInterface: QueryInterface, Sequelize: typeof import('sequelize').DataTypes) {
     await queryInterface.createTable('refresh_sessions', {
       id: { type: Sequelize.UUID, allowNull: false, primaryKey: true },
       user_id: {
@@ -18,7 +18,7 @@ module.exports = {
     });
     await queryInterface.addIndex('refresh_sessions', ['user_id', 'revoked_at']);
   },
-  async down(queryInterface) {
+  async down(queryInterface: QueryInterface) {
     await queryInterface.dropTable('refresh_sessions');
   },
 };
