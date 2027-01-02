@@ -72,11 +72,12 @@ export default function AppShell() {
   const yearly = plan
     ? (plan.dashboard?.annual ?? yearlyStatistics(plan))
     : { total: 0, completed: 0, outstanding: 0, rate: 0 };
-  const yearlyProgressText = planError
-    ? `Yearly progress unavailable: ${planError}`
-    : yearly.total
-      ? `${yearly.completed} of ${yearly.total} scheduled tasks completed`
-      : 'No tasks scheduled yet.';
+  const yearlyProgressText =
+    !plan && planError
+      ? `Yearly progress unavailable: ${planError}`
+      : yearly.total
+        ? `${yearly.completed} of ${yearly.total} scheduled tasks completed`
+        : 'No tasks scheduled yet.';
 
   const closeTaskModal = useCallback(() => {
     setTaskEditor(null);
@@ -222,7 +223,7 @@ export default function AppShell() {
             >
               <span style={{ width: `${yearly.rate}%` }} />
             </div>
-            <span role={planError ? 'alert' : undefined}>{yearlyProgressText}</span>
+            <span>{yearlyProgressText}</span>
           </div>
           <div className="sidebar-profile" title={sidebarCollapsed ? user?.name : undefined}>
             <span>{user?.name?.charAt(0).toUpperCase()}</span>

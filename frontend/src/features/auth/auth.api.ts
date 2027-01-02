@@ -40,6 +40,6 @@ export const authApi = {
   async signOut(user: SessionUser | null) {
     clearSession();
     if (user?.demo) window.localStorage.removeItem(SESSION_KEY);
-    else if (user) await apiClient.post('/auth/logout');
+    else await apiClient.post('/auth/logout');
   },
 };

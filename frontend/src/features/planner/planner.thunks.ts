@@ -34,6 +34,11 @@ export const savePlan = createAsyncThunk.withTypes<{
         axios.isAxiosError(error) &&
         error.response?.status === 409 &&
         error.response.data?.error?.code === 'VERSION_CONFLICT';
+      if (edit.kind === 'restore' && axios.isAxiosError(error) && !error.response)
+        return rejectWithValue(
+          'Could not confirm the replacement. Retry the same preview to check it safely.',
+          { conflict: false },
+        );
       return rejectWithValue(rejection(error), { conflict });
     }
   },

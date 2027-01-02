@@ -11,13 +11,15 @@ import ReportPage from '../features/reports/ReportPage';
 import ReviewPage from '../features/reviews/ReviewPage';
 import SettingsPage from '../features/settings/SettingsPage';
 import { useLocation } from 'react-router-dom';
-import { useAppSelector } from './hooks';
+import { restoreSession, signOut } from '../features/auth/auth.thunks';
+import { useAppDispatch, useAppSelector } from './hooks';
 import { Logo } from '../features/landing/LandingPage';
 import './transitions.scss';
 
 export default function App() {
   const { pathname } = useLocation();
-  const { user, ready, status } = useAppSelector((state) => state.auth);
+  const dispatch = useAppDispatch();
+  const { user, ready, status, issue } = useAppSelector((state) => state.auth);
   const planner = useAppSelector((state) => state.planner);
   const opening =
     !!user &&
@@ -52,6 +54,27 @@ export default function App() {
         }}
         aria-busy={pending}
       >
+        {issue && !user && !pending && (
+          <aside className="session-notice" role="alert">
+            {issue === 'restore' ? (
+              <>
+                Couldn’t restore your session. Retry or sign in again.{' '}
+                <button type="button" onClick={() => dispatch(restoreSession())}>
+                  Retry session
+                </button>
+              </>
+            ) : issue === 'logout' ? (
+              <>
+                Signed out on this device. Server logout could not be confirmed.{' '}
+                <button type="button" onClick={() => dispatch(signOut(null))}>
+                  Retry server logout
+                </button>
+              </>
+            ) : (
+              'Your session expired. Please sign in again.'
+            )}
+          </aside>
+        )}
         <Routes>
           <Route index element={<LandingPage />} />
           <Route path="login" element={<AuthPage mode="login" />} />

@@ -67,3 +67,7 @@ The workflow in `.github/workflows/pages.yml` builds the frontend with the repos
 ## License
 
 MIT © 2026 Wishvanath. See [LICENSE](LICENSE).
+
+### Browser recovery checks
+
+With Google Chrome installed, run `npm run build -w frontend` and then `npm run test:browser -w frontend` at the repository root. Playwright starts a private preview at `127.0.0.1:41937`, refuses to reuse an existing service and intercepts API traffic with synthetic records. There is no database setup for this suite. Rebuild after source changes. Use the separate isolated MySQL checks to verify persistence and transactions.

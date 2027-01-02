@@ -19,5 +19,5 @@
     "checkJs": false,
     "types": ["vite/client"]
   },
-  "include": ["src", "vite.config.js"]
+  "include": ["src", "vite.config.js", "playwright.config.ts", "e2e"]
 }

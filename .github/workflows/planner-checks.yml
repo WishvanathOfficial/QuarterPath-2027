@@ -38,6 +38,8 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm test
+      - name: Check recovery flows in isolated Chrome contexts
+        run: npm run test:browser -w frontend
       - name: Check fresh migrations, rollback and repeatability on CI MySQL
         run: |
           npm run db:migrate

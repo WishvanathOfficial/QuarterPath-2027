@@ -5,6 +5,7 @@ import type { SessionUser } from './auth.types';
 
 interface AuthState {
   user: SessionUser | null;
+  issue?: 'restore' | 'logout' | 'expired';
   ready: boolean;
   status: 'idle' | 'loading' | 'succeeded' | 'failed';
   error: string | null;
@@ -23,6 +24,7 @@ const authSlice = createSlice({
   reducers: {
     sessionExpired(state) {
       if (state.user?.demo) return;
+      state.issue = 'expired';
       state.user = null;
       state.ready = true;
       state.status = 'idle';
@@ -31,6 +33,8 @@ const authSlice = createSlice({
   extraReducers: (builder) => {
     builder
       .addCase(restoreSession.pending, (state) => {
+        state.issue = undefined;
+        state.ready = false;
         state.status = 'loading';
       })
       .addCase(restoreSession.fulfilled, (state, action) => {
@@ -41,10 +45,14 @@ const authSlice = createSlice({
         }
       })
       .addCase(restoreSession.rejected, (state) => {
+        if (state.ready) return;
+        state.issue = 'restore';
         state.status = 'failed';
         state.ready = true;
       })
       .addCase(signOut.pending, (state) => {
+        state.issue = undefined;
+        state.error = null;
         state.user = null;
         state.ready = false;
         state.status = 'idle';
@@ -53,14 +61,17 @@ const authSlice = createSlice({
         state.ready = true;
       })
       .addCase(signOut.rejected, (state) => {
+        state.issue = 'logout';
         state.ready = true;
         state.error = 'Local session cleared. Server logout failed.';
       })
       .addCase(signIn.pending, (state) => {
+        state.issue = undefined;
         state.status = 'loading';
         state.error = null;
       })
       .addCase(signUp.pending, (state) => {
+        state.issue = undefined;
         state.status = 'loading';
         state.error = null;
       })
@@ -75,6 +86,7 @@ const authSlice = createSlice({
         state.status = 'succeeded';
       })
       .addCase(signInDemo.fulfilled, (state, action) => {
+        state.issue = undefined;
         state.ready = true;
         state.user = action.payload;
         state.status = 'succeeded';

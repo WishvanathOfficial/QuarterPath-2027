@@ -15,6 +15,8 @@ export default function Modal({ children, onClose, open, title }: ModalProps) {
     const previousFocus = document.activeElement;
     dialogRef.current?.focus();
     const handleKey = (event: KeyboardEvent) => {
+      // A native conflict dialog may be open above this editor.
+      if (event.target instanceof Element && event.target.closest('dialog[open]')) return;
       if (event.key === 'Escape') {
         onClose();
         return;
