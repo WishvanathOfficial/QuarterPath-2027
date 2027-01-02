@@ -2,7 +2,19 @@
 
 ## Starting point and invariant
 
-The backend already uses TypeScript with Express routes, controllers, services, Sequelize models, and a migration for users, plans, quarters, goals, tasks, and reviews. Only health and planner summary endpoints exist today. The frontend's accounts and plans remain in browser storage.
+## Coverage review against the React planner
+
+The starting checkout has the contract, initial tables, milestone and task/review extensions, a development seeder, auth routes and a static summary. The previously reviewed annual patch is absent. The static summary cannot supply account data. The ordered worklist below tracks delivery across stages.
+
+| Area                       | Gap and acceptance criteria                                                                                                                                                                                                                                                                                                                    |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1–2 Contract and schema    | Add a reversible plan version for existing rows. Define ordered three-slot milestones including blanks. Test simultaneous initialization, migration undo/reapply and stale writes across editors. Before import, reconcile nullable legacy review keys, completed timestamps and duplicate periods.                                            |
+| 3 Account lifecycle        | Replace browser password checks for server accounts. Restore via rotating cookie, keep bearer tokens in memory, serialize refresh and reject identity changes. Clear stale Redux responses on logout. Before release test concurrent registration, refresh replay, expiry, rate limits, production secrets, cookie origin and configured TTLs. |
+| 4 Planning                 | Dashboard, shell, quarter and month pages bypass Redux via storage listeners. Route real reads and saves through typed thunks, protect drafts on failure, show loading/retry and preserve untouched months and focus. Never silently fall back to browser writes.                                                                              |
+| 5 Goals and tasks          | Cover goal edits and unlinking, global quick add, dashboard toggles, quarterly and monthly editors, daily filters, calendar moves and completion toggles. Recheck goal links on date changes. Test date-only actual vs scheduled completion, invalid dates and year edges.                                                                     |
+| 6 Reviews and reporting    | Cover review history, selected date, canonical period upsert, sidebar yearly progress, goal/category breakdowns, daily and monthly totals, zero denominators and dashboard parity. Replace the public placeholder before using server aggregates.                                                                                              |
+| 7 Data management          | Settings needs owner-scoped backup, preview, restore, explicit reset confirmation, transactional version checks and retry safety. Preserve old profiles and plan keys until verified migration. Keep sidebar preferences local.                                                                                                                |
+| 8–9 Release and regression | Test Pages without an API, same-origin proxy and credentialed CORS, failure recovery, tab conflicts, sign-out during loads and switching between demo and two accounts. Automate migrations, restore drills and browser navigation in CI.                                                                                                      |
 
 **Keep Explore demo independent of the API.** Each visitor gets the existing seeded demo plan in their own browser. Demo sign-in, editing, refresh, and navigation must continue to work when the API is unavailable. Never create a shared server-side demo account or send demo changes to the API. Add a regression test for this boundary at every integration stage.
 
@@ -41,11 +53,11 @@ RoutineMate supplies the organizational pattern: thin routes, request validation
 - Run build, typecheck, lint, tests, migration checks, and API security checks in CI. Use a staging environment to test schema changes and data import before production.
 - Document setup, migration and seeder commands, environment variables, deployment and rollback, and the public demo boundary.
 
-**Suggested order:** complete and review one stage at a time. The first backend implementation task is the schema gap review and migration plan in Stage 1.
+**Suggested order:** complete and review one stage at a time. Track dependencies using the numbered worklist.
 
 ## API integration worklist
 
-The [schema gap review](BACKEND_SCHEMA_GAP_REVIEW.md) is complete. The database and API cutover have not started. Follow RoutineMate's feature API → typed mapper → Redux thunk → slice/selector → screen pattern, and its backend route → validator → controller → service → model pattern. Apply strict typing, request validation, ownership checks, small migrations, and meaningful tests.
+The [schema gap review](BACKEND_SCHEMA_GAP_REVIEW.md) is complete. The cutover is incremental. Follow RoutineMate's feature API → typed mapper → Redux thunk → slice/selector → screen pattern, and its backend route → validator → controller → service → model pattern. Apply strict typing, request validation, ownership checks, small migrations, and meaningful tests.
 
 1. **Contract:** Specify request and response types for plans, quarters, monthly milestones, goals, tasks, reviews, dashboard, reports, and backup. Map browser statuses, priorities, IDs, and date-only completion values explicitly. Define review period keys, selected dates, and safe full-plan replacement.
 2. **Database:** Add reversible migrations for monthly milestones, task category, review date identity, and refresh sessions. Align models and associations. Check migrations on empty and existing disposable databases, including undo and reapply. Add development/test seeders separately; leave the public demo seed in the browser.
@@ -57,4 +69,28 @@ The [schema gap review](BACKEND_SCHEMA_GAP_REVIEW.md) is complete. The database 
 8. **Public deployment:** Host API and database separately from GitHub Pages. Verify the chosen domain and refresh-cookie arrangement in real browsers; cross-site cookies may require a same-site domain/proxy or special cookie settings and browser compatibility checks. Configure HTTPS, CORS, CSRF protection where applicable, production secrets, rate limits, migrations, backups, logging, and CI checks.
 9. **Final regression:** Exercise sign-up, sign-in, every planner feature, import/export, refresh/logout, account isolation, and Explore demo with the API both available and unavailable. Preserve demo storage and behavior throughout all earlier tasks.
 
-Complete and review each item before the next. The immediate next item is the typed API/data contract in item 1.
+## Delivery status
+
+| Worklist | Status and evidence                                                                                                                                                                                                                                                                                                                                |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1–4      | Implemented locally. Schema changes include the annual version and nullable last import receipt. Authentication, session renewal, dashboard, vision and quarter/month edits use server data.                                                                                                                                                       |
+| 5        | Goals and tasks are wired across quick add, overview, quarter, monthly and daily screens. The calendar can filter by scheduled or actual completion date. Browser checks covered a linked goal, a task scheduled and completed on different days, editing and reload. Local unit tests simulate foreign IDs, unlinking, stale writes and deletion. |
+| 6        | Canonical review upsert, history, dashboard, reports and CSV are implemented. Browser checks covered a weekly reflection spanning 2026/2027 and Q4 reporting. Server totals and the UI distinguish scheduled work from actual completion dates.                                                                                                    |
+| 7        | Settings offers JSON download, preview, explicit replacement, blank-plan reset and local profile recovery. Existing browser storage stays intact. Preview was checked with a real account. Replacement, idempotency and link remapping are tested with simulated persistence. Run the expanded MySQL suite only in isolation.                      |
+| 8        | Prepared locally. Production startup guards, request limits, same-site cookies, auth origin checks, a single-process login throttle, atomic refresh rotation and a separate checks workflow are in place. No deployment or hosted workflow run.                                                                                                    |
+| 9        | Local browser and unit regression checks cover normal and delayed loading, errors, retry, duplicate submit protection, reduced motion, account changes and offline demo. Public-host, migration rollback and destructive restore tests remain separate release checks.                                                                             |
+
+### Remaining release checks in order
+
+1. Run `.github/workflows/planner-checks.yml` on an isolated runner. Verify rollback/reapply, competing refreshes, ownership and destructive replacement before release. Keep test jobs away from personal databases.
+2. Choose same-site frontend/API origins, configure HTTPS, credentialed CORS, independent signing secrets and database credentials, and set a shared rate limit at the edge. Do not trust forwarded IPs without an explicit proxy policy. Verify refresh and logout in real deployment browsers. Cross-site cookies need a separate CSRF and compatibility review.
+3. Take an encrypted database backup, restore it to an isolated instance and compare counts and representative linked records. Run migrations before API rollout. On failure stop writes, roll back the application and restore the verified snapshot if necessary. Do not undo production migrations blindly. Configure log retention, availability checks and backup alerts.
+4. Repeat all screens on staging, including export, preview, replacement, retries, conflicting tabs and offline demo. Deploy only after approval. The static Pages workflow does not host the API.
+
+## Implementation and verification
+
+Following the local RoutineMate architecture, React editors dispatch Redux Toolkit thunks through feature adapters and a shared Axios client. The client keeps access tokens in memory and uses an owner hint in session storage to refresh on reload. The cookie must authenticate the same owner. A single in-flight refresh serves concurrent 401s. Redux checks request and owner identity before accepting a response. Demo uses the existing seeded browser plan and storage events without calling auth or planner endpoints.
+
+Express authenticates requests and validates path, query and body with Zod. The service locks the owner before first creation, locks the annual row, checks the shared version and commits changes and the increment together. Each annual response projects selected columns in deterministic order. The frontend converts quarter rows into the existing keyed plan, preserves milestone positions and maps task labels and dates. See [implemented routes](API.md).
+
+For regression checks use a separate disposable MySQL server. The CLI appends _test in test mode, so migrate with NODE_ENV=test and DB_NAME=quarterpath before running npm run test:db -w backend on the same isolated host and port. Test the latest undo and reapply first. Verify a registered account can edit vision, a quarter and a single month, then reload and check the other slots. Sign out and check an empty second account. Block API calls and exercise all seven demo screens, edit, reload and sign out with zero API requests.

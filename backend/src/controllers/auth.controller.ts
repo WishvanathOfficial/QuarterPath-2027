@@ -54,7 +54,12 @@ export const login = asyncHandler(async (request, response) => {
 export const refresh = asyncHandler(async (request, response) => {
   const raw = request.cookies?.[cookieName] as string | undefined;
   if (!raw) throw new service.AuthError(401, 'INVALID_SESSION', 'Session expired.');
-  sendSession(response, await service.refresh(raw));
+  try {
+    sendSession(response, await service.refresh(raw));
+  } catch (error) {
+    if (error instanceof service.AuthError && error.status === 401) clearCookie(response);
+    throw error;
+  }
 });
 export const logout = asyncHandler(async (request, response) => {
   await service.logout(request.cookies?.[cookieName] as string | undefined);

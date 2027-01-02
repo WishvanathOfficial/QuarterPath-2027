@@ -1,8 +1,7 @@
-import type { Credentials, SessionUser, SignUpDetails, StoredAccount } from './auth.types';
+import { apiClient, authenticate, clearSession } from '../../lib/apiClient';
+import type { Credentials, SessionUser, SignUpDetails } from './auth.types';
 
 const SESSION_KEY = 'quarterpath.session';
-const ACCOUNTS_KEY = 'quarterpath.accounts';
-
 const demoUser: SessionUser = {
   id: 'demo',
   name: 'Demo Planner',
@@ -10,63 +9,37 @@ const demoUser: SessionUser = {
   demo: true,
 };
 
-function readJson<T>(key: string, fallback: T): T {
-  try {
-    return (JSON.parse(window.localStorage.getItem(key) ?? 'null') as T | null) ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-async function digestPassword(password: string): Promise<string> {
-  const bytes = new TextEncoder().encode(password);
-  const digest = await window.crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
-function persistSession(user: SessionUser): SessionUser {
-  window.localStorage.setItem(SESSION_KEY, JSON.stringify(user));
-  return user;
-}
-
 export const authApi = {
   readSession(): SessionUser | null {
-    return readJson<SessionUser | null>(SESSION_KEY, null);
-  },
-
-  async signUp({ name, email, password }: SignUpDetails): Promise<SessionUser> {
-    const accounts = readJson<StoredAccount[]>(ACCOUNTS_KEY, []);
-    const normalizedEmail = email.trim().toLowerCase();
-    if (accounts.some((account) => account.email === normalizedEmail)) {
-      throw new Error('An account with this email already exists.');
+    try {
+      const user = JSON.parse(window.localStorage.getItem(SESSION_KEY) ?? 'null');
+      return user?.demo === true && user.id === 'demo' ? demoUser : null;
+    } catch {
+      return null;
     }
-    const account: StoredAccount = {
-      id: window.crypto.randomUUID(),
+  },
+  restore() {
+    const owner = window.sessionStorage.getItem('quarterpath.owner');
+    return owner ? authenticate('refresh', undefined, owner) : null;
+  },
+  signUp({ name, email, password }: SignUpDetails) {
+    return authenticate('register', {
       name: name.trim(),
-      email: normalizedEmail,
-      passwordDigest: await digestPassword(password),
-    };
-    window.localStorage.setItem(ACCOUNTS_KEY, JSON.stringify([...accounts, account]));
-    return persistSession({ id: account.id, name: account.name, email: account.email });
+      email: email.trim().toLowerCase(),
+      password,
+    });
   },
-
-  async signIn({ email, password }: Credentials): Promise<SessionUser> {
-    const normalizedEmail = email.trim().toLowerCase();
-    const passwordDigest = await digestPassword(password);
-    const account = readJson<StoredAccount[]>(ACCOUNTS_KEY, []).find(
-      (candidate) => candidate.email === normalizedEmail,
-    );
-    if (!account || account.passwordDigest !== passwordDigest) {
-      throw new Error('The email or password is incorrect.');
-    }
-    return persistSession({ id: account.id, name: account.name, email: account.email });
+  signIn({ email, password }: Credentials) {
+    return authenticate('login', { email: email.trim().toLowerCase(), password });
   },
-
-  signInDemo(): SessionUser {
-    return persistSession(demoUser);
+  signInDemo() {
+    clearSession();
+    window.localStorage.setItem(SESSION_KEY, JSON.stringify(demoUser));
+    return demoUser;
   },
-
-  signOut(): void {
-    window.localStorage.removeItem(SESSION_KEY);
+  async signOut(user: SessionUser | null) {
+    clearSession();
+    if (user?.demo) window.localStorage.removeItem(SESSION_KEY);
+    else if (user) await apiClient.post('/auth/logout');
   },
 };

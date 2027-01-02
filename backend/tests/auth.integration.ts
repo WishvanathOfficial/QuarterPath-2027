@@ -24,7 +24,11 @@ test('account registration, refresh rotation, ownership and logout', async () =>
     assert.equal(me.status, 200);
     assert.equal(me.body.data.email, email);
     assert.equal((await request(app).get('/api/v1/auth/me')).status, 401);
-    const refreshed = await request(app).post('/api/v1/auth/refresh').set('Cookie', firstCookie);
+    const requests = await Promise.all(
+      [1, 2].map(() => request(app).post('/api/v1/auth/refresh').set('Cookie', firstCookie)),
+    );
+    assert.deepEqual(requests.map((result) => result.status).sort(), [200, 401]);
+    const refreshed = requests.find((result) => result.status === 200)!;
     assert.equal(refreshed.status, 200);
     assert.equal(
       (await request(app).post('/api/v1/auth/refresh').set('Cookie', firstCookie)).status,

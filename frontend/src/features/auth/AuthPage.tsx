@@ -6,7 +6,7 @@ import './auth.scss';
 
 export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const isSignUp = mode === 'signup';
-  const { user, signIn, signInDemo, signUp } = useAuth();
+  const { ready, user, signIn, signInDemo, signUp } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '' });
@@ -22,6 +22,7 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   }, [isSignUp]);
 
   const destination = location.state?.from?.pathname || '/dashboard';
+  if (!ready) return null;
   if (user) return <Navigate to={destination} replace />;
 
   const update = ({ target }: ChangeEvent<HTMLInputElement>) =>
@@ -29,6 +30,7 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting) return;
     setError('');
     const email = form.email.trim();
     if (!email || !form.password) return setError('Enter your email and password.');
@@ -44,9 +46,11 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
       navigate(destination, { replace: true });
     } catch (caughtError) {
       setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : 'Authentication failed. Please try again.',
+        typeof caughtError === 'string'
+          ? caughtError
+          : caughtError instanceof Error
+            ? caughtError.message
+            : 'Authentication failed. Please try again.',
       );
     } finally {
       setSubmitting(false);
@@ -229,14 +233,13 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
                   : 'Log in'}
             </button>
             <div className="auth-notice">
-              Local preview only. Use a test email and password. Your profile and plans stay in this
-              browser.
+              Sign in to save your planner. Existing browser profiles stay on this device.
             </div>
           </form>
           <div className="auth-divider">
             <span>or</span>
           </div>
-          <button className="auth-demo" type="button" onClick={openDemo}>
+          <button disabled={submitting} className="auth-demo" type="button" onClick={openDemo}>
             Explore demo
           </button>
           <p className="auth-switch">
@@ -251,7 +254,7 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
             )}
           </p>
         </section>
-        <small className="auth-foot">QuarterPath · Browser-local prototype</small>
+        <small className="auth-foot">QuarterPath · 2027 planner</small>
       </main>
     </div>
   );

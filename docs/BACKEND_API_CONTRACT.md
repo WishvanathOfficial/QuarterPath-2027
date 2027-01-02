@@ -19,11 +19,11 @@ The DTO mapper converts API enum values `planned`, `in_progress`, `completed` an
 
 ## Write operations
 
-Use dedicated writes for vision, quarter and milestones, goals, tasks, and reviews. Return the updated record and current plan version. Validate body, params and query at the route boundary. Mutations that touch multiple records run in a transaction. List reads have explicit date filters, stable ordering and bounded pagination. Dashboard and report totals use the existing completed-task definition.
+Use dedicated writes for vision, quarter and milestones, goals, tasks, and reviews. Return the annual snapshot including the updated record and current plan version. Validate body, params and query at the route boundary. Mutations that touch multiple records run in a transaction. List reads have explicit date filters, stable ordering and bounded pagination. Dashboard and report totals use the existing completed-task definition.
 
 ## Authentication and existing browser data
 
-Register, login, refresh, logout and current-user responses return a public user without password data. Access credentials live in memory; refresh credentials use rotating, revocable HTTP-only cookies. A browser `quarterpath.session` value is not server authentication. Existing local users create or verify a server account before an explicit import. Import previews validation and conflicts, maps local IDs to server UUIDs, is idempotent, and keeps the browser copy until verified.
+Register, login, refresh and current-user responses return a public user without password data. Logout returns null. Access credentials live in memory; refresh credentials use rotating, revocable HTTP-only cookies. A browser `quarterpath.session` value is not server authentication. Existing local users create or verify a server account before an explicit import. Import previews validation and conflicts, maps local IDs to server UUIDs, is idempotent, and keeps the browser copy until verified.
 
 ## Contract checks before schema changes
 
@@ -33,4 +33,4 @@ Register, login, refresh, logout and current-user responses return a public user
 - Reject duplicate IDs, invalid dates, cross-user links, stale plan versions and invalid enum values.
 - Verify demo load/save without any API request.
 
-The next phase implements incremental migrations and typed models against this contract. The [schema gap review](BACKEND_SCHEMA_GAP_REVIEW.md) lists the required additions.
+See [implemented routes](API.md) and [verification status](BACKEND_ROADMAP.md). The [schema gap review](BACKEND_SCHEMA_GAP_REVIEW.md) lists the required additions.

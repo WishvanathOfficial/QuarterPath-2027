@@ -19,7 +19,7 @@ quarterpath/
 
 The frontend and backend are sibling applications. The root workspace coordinates them. GitHub Pages deploys only the frontend; the current backend exposes health and planner summary endpoints and will be expanded in stages.
 
-Planner accounts and plans remain in browser localStorage. The backend keeps its existing HTTP behavior while its TypeScript layout separates routes, controllers, services, models, migrations, and seeders. Database migrations and seeders remain CommonJS files for Sequelize CLI compatibility.
+Server accounts save the annual vision, quarter plans, milestones, goals, tasks and reviews in MySQL. Reports and backups use the signed-in account. Explore demo stays entirely in browser storage. To migrate a local profile, sign in to a server account with the same email and use **Settings & data → Recover an old browser plan** in the original browser. Keep the downloaded copy and check the preview before replacing anything. The TypeScript backend separates routes, controllers, services, models, migrations, and seeders. Database migrations and seeders remain CommonJS files for Sequelize CLI compatibility.
 
 ## Prerequisites
 
@@ -34,7 +34,7 @@ npm install
 npm run dev
 ```
 
-The browser-only frontend, including Explore demo, does not require a database. To work on the backend database, copy `backend/.env.example` to `backend/.env`, configure MySQL, then run `npm run db:migrate`. The frontend environment file is needed only when pointing its API client at a different backend.
+Explore demo does not require a database. To work on the backend database, copy `backend/.env.example` to `backend/.env`, configure MySQL, then run `npm run db:migrate`. The frontend environment file is needed only when pointing its API client at a different backend.
 
 Frontend: `http://localhost:5173`  
 Backend health check: `http://localhost:5001/api/v1/health`
@@ -55,7 +55,7 @@ The pre-commit hook runs lint-staged and Prettier on staged source files. `npm r
 
 ## GitHub Pages
 
-The workflow in `.github/workflows/pages.yml` builds the frontend with the repository base path and publishes it on pushes to `main`. In repository **Settings → Pages**, set the publishing source to **GitHub Actions**. The build includes a `404.html` entry so direct links to planner screens can load the client-side router. GitHub Pages hosts static files only; future account and planner APIs need a separate backend host. Explore demo stays browser based when those APIs are added.
+The workflow in `.github/workflows/pages.yml` builds the frontend with the repository base path and publishes it on pushes to `main`. In repository **Settings → Pages**, set the publishing source to **GitHub Actions**. The build includes a `404.html` entry so direct links to planner screens can load the client-side router. GitHub Pages hosts static files only; account and planner APIs need a separate backend host. Configure VITE_API_URL with the API base including /api/v1 for remote deployments.
 
 ## Documentation
 

@@ -5,11 +5,11 @@ import Button from '../../components/ui/Button';
 import Card from '../../components/ui/Card';
 import TaskEditorModal from './TaskEditorModal';
 import { useRequiredUser } from '../auth/authState.js';
-import { planningDate, statistics, readPlan } from '../dashboard/planner.js';
-import { usePlanState } from '../planner/usePlanState';
+import { planningDate, statistics } from '../dashboard/planner.js';
+import { usePlanEditor } from '../planner/usePlanState';
 import type { SessionUser } from '../auth/auth.types';
-import type { Plan, Task } from '../planner/planner.types';
-import { categories, updatePlan } from '../quarters/quarterPlan.js';
+import type { Task } from '../planner/planner.types';
+import { categories } from '../quarters/quarterPlan.js';
 import './daily.scss';
 
 const statuses = ['Planned', 'In progress', 'Completed'];
@@ -81,14 +81,7 @@ function DailyWorkspace({
   params: URLSearchParams;
   setParams: ReturnType<typeof useSearchParams>[1];
 }) {
-  const [loaded] = useState(() => {
-    try {
-      return { plan: readPlan(window.localStorage, user) };
-    } catch (error) {
-      return { error: errorMessage(error) };
-    }
-  });
-  const [plan, setPlan] = usePlanState(loaded.plan ?? null, user);
+  const { plan, writeTask, failure } = usePlanEditor(user);
   const [editor, setEditor] = useState<Task | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -114,23 +107,11 @@ function DailyWorkspace({
     }
   }, [date, params, plan]);
 
-  useEffect(() => {
-    const refresh = () => {
-      try {
-        setPlan(readPlan(window.localStorage, user));
-      } catch {
-        setNotice('Saved planner data could not be refreshed.');
-      }
-    };
-    window.addEventListener('quarterpath:plan-updated', refresh);
-    return () => window.removeEventListener('quarterpath:plan-updated', refresh);
-  }, [user, setPlan]);
-
   if (!plan)
     return (
       <section className="page">
         <h1>Daily planner unavailable</h1>
-        <p role="alert">{loaded.error}</p>
+        <p role="alert">{failure}</p>
         <Button onClick={() => window.location.reload()}>Retry</Button>
       </section>
     );
@@ -180,68 +161,36 @@ function DailyWorkspace({
       goal: values.goal,
       priority: values.priority,
       status: values.status,
-      completedOn: values.status === 'Completed' ? values.completedOn || date : values.completedOn,
+      completedOn: values.status === 'Completed' ? values.completedOn || values.date : '',
       notes: values.notes.trim(),
     };
-    persist(
-      (latest) => ({
-        ...latest,
-        tasks: editor.id
-          ? latest.tasks.map((item) => (item.id === editor.id ? task : item))
-          : [...latest.tasks, task],
-      }),
+    void persist(
+      task,
+      editor.id ? 'update' : 'create',
       editor.id ? 'Task updated.' : 'Task scheduled.',
     );
   }
-
-  function persist(update: (plan: Plan) => Plan, message: string) {
-    clearEditorQuery();
+  async function persist(task: Task, action: 'create' | 'update' | 'delete', message: string) {
     try {
-      setPlan(updatePlan(window.localStorage, user, update));
-      window.dispatchEvent(new Event('quarterpath:plan-updated'));
-      setEditor(null);
-      setError('');
+      await writeTask(task, action);
+      closeEditor();
       setNotice(message);
-    } catch {
-      setError('Unable to save in this browser. Your changes are still here; please try again.');
+    } catch (err) {
+      setError(errorMessage(err));
     }
   }
-
   function changeStatus(task: Task, status: string) {
-    persist(
-      (latest) => ({
-        ...latest,
-        tasks: latest.tasks.map((item) =>
-          item.id === task.id
-            ? {
-                ...item,
-                status,
-                completedOn:
-                  status === 'Completed'
-                    ? item.status === 'Completed'
-                      ? item.completedOn || date
-                      : date
-                    : '',
-              }
-            : item,
-        ),
-      }),
+    const completedOn = status === 'Completed' ? task.completedOn || date : '';
+    void persist(
+      { ...task, status, completedOn },
+      'update',
       status === 'Completed' ? 'Task marked completed.' : 'Task status updated.',
     );
   }
-
   function deleteTask() {
     if (!editor?.id || !window.confirm(`Delete "${editor.title}"? This cannot be undone.`)) return;
-    const currentEditor = editor;
-    persist(
-      (latest) => ({
-        ...latest,
-        tasks: latest.tasks.filter((item) => item.id !== currentEditor.id),
-      }),
-      'Task deleted.',
-    );
+    void persist(editor, 'delete', 'Task deleted.');
   }
-
   function selectDate(value: string) {
     if (isValidDate(value)) setParams({ date: value });
   }

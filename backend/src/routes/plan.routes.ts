@@ -1,0 +1,27 @@
+import { Router } from 'express';
+import { requireAuth } from '../middleware/auth.middleware.js';
+import * as plan from '../controllers/plan.controller.js';
+
+const router = Router();
+router.use(requireAuth);
+router.get('/:year', plan.read);
+router.patch('/:year/vision', plan.updateVision);
+router.put('/:year/quarters/:quarter', plan.updateQuarter);
+router.put('/:year/quarters/:quarter/milestones/:month', plan.updateMilestone);
+router.post('/:year/quarters/:quarter/goals', plan.createGoal);
+router.patch('/:year/quarters/:quarter/goals/:id', plan.updateGoal);
+router.delete('/:year/quarters/:quarter/goals/:id', plan.deleteGoal);
+router.post('/:year/tasks', plan.createTask);
+router.patch('/:year/tasks/:id', plan.updateTask);
+router.delete('/:year/tasks/:id', plan.deleteTask);
+router.get('/:year/tasks', plan.calendar);
+router.get('/:year/quarters/:quarter/goals', plan.goals);
+router.put('/:year/reviews/:type', plan.review);
+router.get('/:year/reviews', plan.history);
+router.get('/:year/reports', plan.reports);
+router.get('/:year/dashboard', plan.dashboard);
+router.get('/:year/export.json', plan.download);
+router.post('/:year/import/preview', plan.preview);
+router.post('/:year/import', plan.restore);
+router.get('/:year/export.csv', plan.csv);
+export default router;

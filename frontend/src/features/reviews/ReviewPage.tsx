@@ -1,9 +1,9 @@
 import { errorMessage } from '../../lib/errors';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useRequiredUser } from '../auth/authState.js';
-import { planningDate, statistics, readPlan } from '../dashboard/planner.js';
-import { usePlanState } from '../planner/usePlanState';
+import { planningDate, statistics } from '../dashboard/planner.js';
+import { usePlanEditor } from '../planner/usePlanState';
 import type { Task } from '../planner/planner.types';
 import Button from '../../components/ui/Button';
 import Card from '../../components/ui/Card';
@@ -69,37 +69,17 @@ export default function ReviewPage() {
   const [params, setParams] = useSearchParams();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [loaded] = useState(() => {
-    try {
-      return { plan: readPlan(window.localStorage, user) };
-    } catch (readError) {
-      return { error: errorMessage(readError) };
-    }
-  });
-  const [plan, setPlan] = usePlanState(loaded.plan ?? null, user);
+  const { plan, saving, failure, saveEdit } = usePlanEditor(user);
   const dateParam = params.get('date');
   const date = isValidPlannerDate(dateParam) ? dateParam : planningDate(user.demo);
   const typeParam = params.get('type');
   const type = typeParam && reviewTypes.includes(typeParam) ? typeParam : 'weekly';
 
-  useEffect(() => {
-    const refresh = () => {
-      try {
-        setPlan(readPlan(window.localStorage, user));
-        setError('');
-      } catch (refreshError) {
-        setError(`Saved planner data could not be refreshed: ${errorMessage(refreshError)}`);
-      }
-    };
-    window.addEventListener('quarterpath:plan-updated', refresh);
-    return () => window.removeEventListener('quarterpath:plan-updated', refresh);
-  }, [user, setPlan]);
-
   if (!plan)
     return (
       <section className="page">
         <h1>Reviews unavailable</h1>
-        <p role="alert">{loaded.error}</p>
+        <p role="alert">{failure}</p>
         <Button onClick={() => window.location.reload()}>Retry</Button>
       </section>
     );
@@ -118,8 +98,9 @@ export default function ReviewPage() {
     setNotice('');
   }
 
-  function saveReview(event: FormEvent<HTMLFormElement>) {
+  async function saveReview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!plan) return;
     const values = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>;
     const record = {
       key,
@@ -131,20 +112,16 @@ export default function ReviewPage() {
       updatedAt: new Date().toISOString(),
     };
     try {
-      const current = readPlan(window.localStorage, user);
+      const current = plan;
       const nextPlan = {
         ...current,
         reviews: [...current.reviews.filter((item) => item.key !== key), record],
       };
-      window.localStorage.setItem(`quarterpath.planner.${user.id}`, JSON.stringify(nextPlan));
-      setPlan(nextPlan);
-      window.dispatchEvent(new Event('quarterpath:plan-updated'));
+      await saveEdit(nextPlan, { kind: 'review', review: record });
       setError('');
       setNotice('Review saved.');
-    } catch {
-      setError(
-        'Unable to save this review in the browser. Your draft is unchanged; please try again.',
-      );
+    } catch (err) {
+      setError(errorMessage(err));
     }
   }
 
@@ -245,7 +222,9 @@ export default function ReviewPage() {
               />
             </label>
             <div className="ui-form__actions">
-              <Button type="submit">Save review</Button>
+              <Button disabled={saving} type="submit">
+                Save review
+              </Button>
             </div>
           </form>
         </Card>

@@ -5,12 +5,7 @@ export default function ProtectedRoute() {
   const { ready, user } = useAuth();
   const location = useLocation();
 
-  if (!ready)
-    return (
-      <div className="auth-loading" role="status">
-        Restoring your QuarterPath workspace…
-      </div>
-    );
+  if (!ready) return null;
   if (!user) return <Navigate to="/login" replace state={{ from: location }} />;
   return <Outlet />;
 }

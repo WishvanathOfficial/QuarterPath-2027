@@ -1,19 +1,13 @@
 import { errorMessage } from '../../lib/errors';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useRequiredUser } from '../auth/authState.js';
-import { planningDate, quarters, ranges, readPlan, statistics } from '../dashboard/planner.js';
-import { usePlanState } from '../planner/usePlanState';
+import { planningDate, quarters, ranges, statistics } from '../dashboard/planner.js';
+import { usePlanEditor } from '../planner/usePlanState';
 import type { SessionUser } from '../auth/auth.types';
+import type { Edit } from '../planner/planner.api';
 import type { Goal, Plan, Task } from '../planner/planner.types';
-import {
-  categories,
-  selectedQuarter,
-  quarterTasks,
-  goalStats,
-  removeGoal,
-  updatePlan,
-} from './quarterPlan.js';
+import { categories, selectedQuarter, quarterTasks, goalStats, removeGoal } from './quarterPlan.js';
 import Button from '../../components/ui/Button';
 import Card from '../../components/ui/Card';
 import ProgressBar from '../../components/ui/ProgressBar';
@@ -64,38 +58,18 @@ function QuarterWorkspace({
   q: number;
   select: (value: number) => void;
 }) {
-  const [loaded] = useState(() => {
-    try {
-      return { plan: readPlan(window.localStorage, user) };
-    } catch (error) {
-      return { error: errorMessage(error) };
-    }
-  });
-  const [plan, setPlan] = usePlanState(loaded.plan ?? null, user);
+  const { plan, updatePlan, saving, failure, writeTask } = usePlanEditor(user);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [taskEditor, setTaskEditor] = useState<Task | null>(null);
   const [error, setError] = useState('');
-  const [pageError, setPageError] = useState('');
+
   const [taskError, setTaskError] = useState('');
   const [notice, setNotice] = useState('');
-  useEffect(() => {
-    const refresh = () => {
-      try {
-        setPlan(readPlan(window.localStorage, user));
-        setPageError('');
-      } catch (refreshError) {
-        setPageError(`Saved planner data could not be refreshed: ${errorMessage(refreshError)}`);
-      }
-    };
-    window.addEventListener('quarterpath:plan-updated', refresh);
-    return () => window.removeEventListener('quarterpath:plan-updated', refresh);
-  }, [user, setPlan]);
-
   if (!plan)
     return (
       <section className="page">
         <h1>Quarter planner unavailable</h1>
-        <p role="alert">{loaded.error}</p>
+        <p role="alert">{failure}</p>
         <Button onClick={() => window.location.reload()}>Retry</Button>
       </section>
     );
@@ -138,19 +112,27 @@ function QuarterWorkspace({
     )
       return;
     const goal = editor.goal;
-    persist((latest) => removeGoal(latest, goal.id), 'Goal deleted. Linked tasks were retained.');
+    persist((latest) => removeGoal(latest, goal.id), 'Goal deleted. Linked tasks were retained.', {
+      kind: 'goal',
+      action: 'delete',
+      goal,
+    });
   }
 
-  function persist(update: (plan: Plan) => Plan, message: string) {
+  async function persist(
+    update: (plan: Plan) => Plan,
+    message: string,
+    edit: Edit = { kind: 'quarter', quarter: q },
+  ) {
     try {
-      const next = updatePlan(window.localStorage, user, update);
-      setPlan(next);
-      window.dispatchEvent(new Event('quarterpath:plan-updated'));
+      if (!plan) return;
+      await updatePlan(update, edit);
+
       setEditor(null);
       setError('');
       setNotice(message);
-    } catch {
-      setError('Unable to save in this browser. Your draft is unchanged; please try again.');
+    } catch (err) {
+      setError(errorMessage(err));
     }
   }
 
@@ -199,10 +181,11 @@ function QuarterWorkspace({
           : [...latest.goals, goal],
       }),
       'Goal saved.',
+      { kind: 'goal', goal, action: currentEditor.goal ? 'update' : 'create' },
     );
   }
 
-  function saveTask(event: FormEvent<HTMLFormElement>) {
+  async function saveTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!plan || !taskEditor) return;
     const currentTask = taskEditor;
@@ -236,38 +219,26 @@ function QuarterWorkspace({
       notes: values.notes.trim(),
     };
     try {
-      const next = updatePlan(window.localStorage, user, (latest) => ({
-        ...latest,
-        tasks: currentTask.id
-          ? latest.tasks.map((item) => (item.id === task.id ? task : item))
-          : [...latest.tasks, task],
-      }));
-      setPlan(next);
-      window.dispatchEvent(new Event('quarterpath:plan-updated'));
+      await writeTask(task, currentTask.id ? 'update' : 'create');
       setTaskEditor(null);
       setTaskError('');
       setNotice(currentTask.id ? 'Task updated.' : 'Task scheduled.');
-    } catch {
-      setTaskError('Unable to save in this browser. Your draft is unchanged; please try again.');
+    } catch (err) {
+      setTaskError(errorMessage(err));
     }
   }
 
-  function deleteTask() {
+  async function deleteTask() {
     if (!taskEditor || !window.confirm(`Delete "${taskEditor.title}"? This cannot be undone.`))
       return;
     const currentTask = taskEditor;
     try {
-      const next = updatePlan(window.localStorage, user, (latest) => ({
-        ...latest,
-        tasks: latest.tasks.filter((item) => item.id !== currentTask.id),
-      }));
-      setPlan(next);
-      window.dispatchEvent(new Event('quarterpath:plan-updated'));
+      await writeTask(currentTask, 'delete');
       setTaskEditor(null);
       setTaskError('');
       setNotice('Task deleted.');
-    } catch {
-      setTaskError('Unable to delete this task in the browser. Please try again.');
+    } catch (err) {
+      setTaskError(errorMessage(err));
     }
   }
 
@@ -306,11 +277,6 @@ function QuarterWorkspace({
           </button>
         ))}
       </div>
-      {pageError && (
-        <p className="quarter-error" role="alert">
-          {pageError}
-        </p>
-      )}
       <p className="quarter-notice" role="status">
         {notice}
       </p>
@@ -360,6 +326,7 @@ function QuarterWorkspace({
           <p>Each goal has a measurable outcome and linked daily work.</p>
         </div>
         <Button
+          disabled={saving}
           onClick={() =>
             openEditor(saved ? { kind: 'goal' } : { kind: 'quarter', saveFirst: true })
           }
@@ -384,6 +351,7 @@ function QuarterWorkspace({
                       <Button
                         variant="secondary"
                         aria-label={`Edit ${goal.title}`}
+                        disabled={saving}
                         onClick={() => openEditor({ kind: 'goal', goal })}
                       >
                         ⋯
@@ -479,6 +447,7 @@ function QuarterWorkspace({
         </div>
         <Button
           variant="secondary"
+          disabled={saving}
           onClick={() => {
             setTaskEditor({
               id: '',
@@ -520,6 +489,7 @@ function QuarterWorkspace({
                 className="quarter-task-edit"
                 variant="secondary"
                 aria-label={`Edit ${task.title}`}
+                disabled={saving}
                 onClick={() => {
                   setTaskEditor({ ...task });
                   setTaskError('');
@@ -537,7 +507,9 @@ function QuarterWorkspace({
         )}
       </Card>
       <p className="quarter-note">
-        Your quarter plan, goals, and task progress are saved in this browser for your account.
+        {user.demo
+          ? 'Your demo plan is saved in this browser.'
+          : 'Your quarter plan and milestones are saved to your account.'}
       </p>
 
       <Modal
@@ -647,7 +619,7 @@ function QuarterWorkspace({
               <Button type="button" variant="secondary" onClick={closeEditor}>
                 Cancel
               </Button>
-              <Button type="submit">
+              <Button disabled={saving} type="submit">
                 {editor.kind === 'quarter' ? 'Save quarter plan' : 'Save goal'}
               </Button>
             </div>

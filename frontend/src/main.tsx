@@ -7,6 +7,10 @@ import { store } from './app/store';
 import { PlannerSync } from './app/PlannerSync';
 import './styles/global.scss';
 
+import { restoreSession } from './features/auth/auth.thunks';
+import { sessionExpired } from './features/auth/auth.slice';
+window.addEventListener('quarterpath:session-expired', () => store.dispatch(sessionExpired()));
+if (!store.getState().auth.ready) void store.dispatch(restoreSession());
 const root = document.getElementById('root');
 if (!root) throw new Error('QuarterPath root element is missing.');
 createRoot(root).render(

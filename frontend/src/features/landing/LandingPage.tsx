@@ -324,9 +324,8 @@ export default function LandingPage() {
               <details key="storage" data-reveal>
                 <summary>Where are my plans saved?</summary>
                 <p>
-                  This version saves your planner in this browser. Use a test email and password to
-                  create a local profile. Export a backup from Settings &amp; data before clearing
-                  your browser or switching devices.
+                  Server accounts save your planner, including goals, tasks and reviews. Explore
+                  demo keeps all sample data and edits in this browser.
                 </p>
               </details>,
               <details key="demo" data-reveal>

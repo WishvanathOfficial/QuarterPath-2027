@@ -1,13 +1,15 @@
-import { errorMessage } from '../../lib/errors';
+import { useAppDispatch, useAppSelector } from '../../app/hooks';
+import { loadPlan } from '../../features/planner/planner.thunks';
+import { selectPlannerError, selectPlannerStatus } from '../../features/planner/planner.selectors';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth, useRequiredUser } from '../../features/auth/authState.js';
 import Button from '../ui/Button';
 import Toast from '../ui/Toast';
 import { Icon, Logo } from '../../features/landing/LandingPage';
-import { planningDate, readPlan, yearlyStatistics } from '../../features/dashboard/planner.js';
-import { updatePlan } from '../../features/quarters/quarterPlan.js';
-import { usePlanState } from '../../features/planner/usePlanState';
+import { planningDate, yearlyStatistics } from '../../features/dashboard/planner.js';
+import { errorMessage } from '../../lib/errors';
+import { usePlanEditor } from '../../features/planner/usePlanState';
 import type { Goal, Task } from '../../features/planner/planner.types';
 import TaskEditorModal from '../../features/daily/TaskEditorModal';
 
@@ -38,15 +40,10 @@ export default function AppShell() {
     () => window.localStorage.getItem('quarterpath.sidebar') === 'collapsed',
   );
   const [accountOpen, setAccountOpen] = useState(false);
-  const [loadedPlan] = useState(() => {
-    try {
-      return { plan: readPlan(window.localStorage, user) };
-    } catch (error) {
-      return { error: errorMessage(error) };
-    }
-  });
-  const [plan, setPlan] = usePlanState(loadedPlan.plan ?? null, user);
-  const [planError, setPlanError] = useState(loadedPlan.error || '');
+  const { plan, writeTask } = usePlanEditor(user);
+  const dispatch = useAppDispatch();
+  const planError = useAppSelector(selectPlannerError);
+  const status = useAppSelector(selectPlannerStatus);
   const [taskEditor, setTaskEditor] = useState<Task | null>(null);
   const [taskGoals, setTaskGoals] = useState<Goal[]>([]);
   const [taskError, setTaskError] = useState('');
@@ -61,26 +58,8 @@ export default function AppShell() {
     const timer = window.setTimeout(() => setToast(''), 2800);
     return () => window.clearTimeout(timer);
   }, [toast]);
-  useEffect(() => {
-    const refreshPlan = () => {
-      try {
-        setPlan(readPlan(window.localStorage, user));
-        setPlanError('');
-      } catch (error) {
-        setPlan(null);
-        setPlanError(errorMessage(error));
-      }
-    };
-    window.addEventListener('quarterpath:plan-updated', refreshPlan);
-    window.addEventListener('storage', refreshPlan);
-    return () => {
-      window.removeEventListener('quarterpath:plan-updated', refreshPlan);
-      window.removeEventListener('storage', refreshPlan);
-    };
-  }, [user, setPlan]);
-
   const yearly = plan
-    ? yearlyStatistics(plan)
+    ? (plan.dashboard?.annual ?? yearlyStatistics(plan))
     : { total: 0, completed: 0, outstanding: 0, rate: 0 };
   const yearlyProgressText = planError
     ? `Yearly progress unavailable: ${planError}`
@@ -106,7 +85,7 @@ export default function AppShell() {
     navigate('/', { replace: true });
   }
 
-  function createTask(event: FormEvent<HTMLFormElement>) {
+  async function createTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>;
     if (!values.title.trim()) {
@@ -127,38 +106,30 @@ export default function AppShell() {
       return;
     }
     try {
-      updatePlan(window.localStorage, user, (plan) => {
-        const task = {
-          id: window.crypto.randomUUID(),
-          title: values.title.trim(),
-          date: values.date,
-          category: values.category,
-          priority: values.priority,
-          status: values.status,
-          completedOn: values.status === 'Completed' ? values.completedOn || values.date : '',
-          goal: values.goal,
-          notes: values.notes.trim(),
-        };
-        return { ...plan, tasks: [...plan.tasks, task] };
-      });
-      window.dispatchEvent(new Event('quarterpath:plan-updated'));
+      const task = {
+        id: window.crypto.randomUUID(),
+        title: values.title.trim(),
+        date: values.date,
+        category: values.category,
+        priority: values.priority,
+        status: values.status,
+        completedOn: values.status === 'Completed' ? values.completedOn || values.date : '',
+        goal: values.goal,
+        notes: values.notes.trim(),
+      };
+      await writeTask(task, 'create');
       setTaskEditor(null);
       setTaskError('');
       setToast('Task scheduled.');
-    } catch {
-      setTaskError('Unable to save in this browser. Please try again.');
+    } catch (err) {
+      setTaskError(errorMessage(err));
     }
   }
 
   function openTaskModal() {
     const date = planningDate(user?.demo);
-    try {
-      setTaskGoals(readPlan(window.localStorage, user).goals);
-      setTaskError('');
-    } catch {
-      setTaskGoals([]);
-      setTaskError('Saved planner data could not be read. Your data has not been changed.');
-    }
+    setTaskGoals(plan?.goals ?? []);
+    setTaskError('');
     setTaskEditor({
       id: '',
       title: '',
@@ -278,7 +249,11 @@ export default function AppShell() {
             <span className={`workspace-mode ${user?.demo ? 'workspace-mode--demo' : ''}`}>
               ● {user?.demo ? 'Sample scenario' : 'Personal workspace'}
             </span>
-            <Button className="new-task-button" onClick={openTaskModal}>
+            <Button
+              disabled={!plan || status === 'loading'}
+              className="new-task-button"
+              onClick={openTaskModal}
+            >
               ＋ New task
             </Button>
             <div className="account-menu">
@@ -307,7 +282,23 @@ export default function AppShell() {
             </div>
           </div>
         </header>
-        <Outlet />
+        {!plan ? (
+          <section className="page">
+            {planError ? (
+              <>
+                <p role="alert">{planError}</p>
+                <Button onClick={() => dispatch(loadPlan(user))}>Retry</Button>
+              </>
+            ) : null}
+          </section>
+        ) : (
+          <Outlet />
+        )}
+        {!user.demo && plan && status === 'loading' && (
+          <p className="save-feedback" role="status">
+            Saving…
+          </p>
+        )}
       </main>
       <TaskEditorModal
         date={planningDate(user?.demo)}

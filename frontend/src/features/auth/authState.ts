@@ -13,7 +13,7 @@ export function useAuth() {
     signIn: (details: Parameters<typeof signIn>[0]) => dispatch(signIn(details)).unwrap(),
     signUp: (details: Parameters<typeof signUp>[0]) => dispatch(signUp(details)).unwrap(),
     signInDemo: () => dispatch(signInDemo()).unwrap(),
-    signOut: () => dispatch(signOut()).unwrap(),
+    signOut: () => dispatch(signOut(user)),
   };
 }
 

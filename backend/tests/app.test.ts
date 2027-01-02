@@ -20,3 +20,17 @@ test('planner summary returns the initial application year', async () => {
     completionRate: 0,
   });
 });
+
+test('auth rejects foreign origins and unauthenticated planner requests', async () => {
+  await request(app)
+    .post('/api/v1/auth/refresh')
+    .set('Origin', 'https://example.invalid')
+    .expect(403);
+  await request(app).get('/api/v1/plans/2027/export.json').expect(401);
+  await request(app).post('/api/v1/plans/2027/import').send({}).expect(401);
+  await request(app).post('/api/v1/auth/login').send({}).expect(400);
+});
+test('login bursts are throttled without touching the database', async () => {
+  for (let i = 0; i < 30; i++) await request(app).post('/api/v1/auth/login').send({});
+  await request(app).post('/api/v1/auth/login').send({}).expect(429);
+});

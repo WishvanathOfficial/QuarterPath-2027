@@ -19,7 +19,6 @@ export const errorHandler: ErrorRequestHandler = (error: HttpError, _request, re
       message: status === 500 ? 'An unexpected error occurred.' : error.message,
     },
   };
-  if (process.env.NODE_ENV !== 'production' && status === 500)
-    payload.error.details = error.message;
+  if (status === 500) payload.error.code = 'INTERNAL_ERROR';
   response.status(status).json(payload);
 };

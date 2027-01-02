@@ -1,5 +1,5 @@
 import { errorMessage } from '../../lib/errors';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useRequiredUser } from '../auth/authState.js';
 import Button from '../../components/ui/Button';
@@ -7,9 +7,9 @@ import Card from '../../components/ui/Card';
 import ProgressBar from '../../components/ui/ProgressBar';
 import EmptyState from '../../components/ui/EmptyState';
 import { Icon } from '../landing/LandingPage';
-import { planningDate, quarters, ranges, readPlan, statistics } from './planner.js';
-import { usePlanState } from '../planner/usePlanState';
-import { updatePlan } from '../quarters/quarterPlan.js';
+import { planningDate, quarters, ranges, statistics } from './planner.js';
+import { usePlanEditor } from '../planner/usePlanState';
+
 import TaskEditorModal from '../daily/TaskEditorModal';
 import type { SessionUser } from '../auth/auth.types';
 import type { Task } from '../planner/planner.types';
@@ -20,36 +20,18 @@ export default function DashboardPage() {
 }
 
 function Dashboard({ user }: { user: SessionUser }) {
-  const [loaded] = useState(() => {
-    try {
-      return { plan: readPlan(window.localStorage, user) };
-    } catch (error) {
-      return { error: errorMessage(error) };
-    }
-  });
-  const [plan, setPlan] = usePlanState(loaded.plan ?? null, user);
+  const { plan, saving, failure, saveEdit, writeTask } = usePlanEditor(user);
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(loaded.plan?.vision || '');
+  const [draft, setDraft] = useState('');
   const [taskEditor, setTaskEditor] = useState<Task | null>(null);
   const [taskError, setTaskError] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  useEffect(() => {
-    const refresh = () => {
-      try {
-        setPlan(readPlan(window.localStorage, user));
-      } catch {
-        setMessage('Saved planner data could not be refreshed.');
-      }
-    };
-    window.addEventListener('quarterpath:plan-updated', refresh);
-    return () => window.removeEventListener('quarterpath:plan-updated', refresh);
-  }, [user, setPlan]);
   if (!plan)
     return (
       <section className="page">
         <h1>Dashboard unavailable</h1>
-        <p role="alert">{loaded.error}</p>
+        <p role="alert">{failure}</p>
         <Button onClick={() => window.location.reload()}>Retry</Button>
       </section>
     );
@@ -60,7 +42,7 @@ function Dashboard({ user }: { user: SessionUser }) {
       task.date.startsWith('2027-') &&
       Math.floor((Number(task.date.slice(5, 7)) - 1) / 3) === quarter,
   );
-  const summary = statistics(quarterTasks);
+  const summary = plan.dashboard?.quarters[quarter] ?? statistics(quarterTasks);
   const today = plan.tasks.filter((task) => task.date === date);
   const todayLabel = new Date(`${date}T00:00:00`).toLocaleDateString('en', {
     month: 'short',
@@ -84,7 +66,7 @@ function Dashboard({ user }: { user: SessionUser }) {
     setMessage('');
     setError('');
   }
-  function saveVision(event: FormEvent<HTMLFormElement>) {
+  async function saveVision(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!plan) return;
     setError('');
@@ -94,35 +76,26 @@ function Dashboard({ user }: { user: SessionUser }) {
     }
     const next = { ...plan, vision: draft.trim() };
     try {
-      window.localStorage.setItem(`quarterpath.planner.${user.id}`, JSON.stringify(next));
-      setPlan(next);
+      await saveEdit(next, { kind: 'vision' });
       setEditing(false);
       setMessage('Annual vision saved.');
-    } catch {
-      setError('Unable to save in this browser. Your draft is still here; please try again.');
+    } catch (err) {
+      setError(errorMessage(err));
     }
   }
-  function toggleTask(task: Task) {
+  async function toggleTask(task: Task) {
     try {
-      const latest = readPlan(window.localStorage, user);
-      const next = {
-        ...latest,
-        tasks: latest.tasks.map((item) =>
-          item.id === task.id
-            ? {
-                ...item,
-                status: item.status === 'Completed' ? 'Planned' : 'Completed',
-                completedOn: item.status === 'Completed' ? '' : date,
-              }
-            : item,
-        ),
-      };
-      window.localStorage.setItem(`quarterpath.planner.${user.id}`, JSON.stringify(next));
-      setPlan(next);
-      window.dispatchEvent(new Event('quarterpath:plan-updated'));
+      await writeTask(
+        {
+          ...task,
+          status: task.status === 'Completed' ? 'Planned' : 'Completed',
+          completedOn: task.status === 'Completed' ? '' : date,
+        },
+        'update',
+      );
       setMessage(task.status === 'Completed' ? 'Task reopened.' : 'Task completed.');
-    } catch {
-      setMessage('Unable to update this task in the browser.');
+    } catch (err) {
+      setMessage(errorMessage(err));
     }
   }
   function openTaskEditor(task: Task) {
@@ -134,7 +107,7 @@ function Dashboard({ user }: { user: SessionUser }) {
     setTaskEditor(null);
     setTaskError('');
   }
-  function saveTask(event: FormEvent<HTMLFormElement>) {
+  async function saveTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!taskEditor) return;
     const values = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>;
@@ -154,35 +127,23 @@ function Dashboard({ user }: { user: SessionUser }) {
       notes: values.notes.trim(),
     };
     try {
-      const next = updatePlan(window.localStorage, user, (latest) => ({
-        ...latest,
-        tasks: latest.tasks.map((task) => (task.id === updatedTask.id ? updatedTask : task)),
-      }));
-      setPlan(next);
-      window.dispatchEvent(new Event('quarterpath:plan-updated'));
+      await writeTask(updatedTask, 'update');
       closeTaskEditor();
       setMessage('Task updated.');
-    } catch {
-      setTaskError(
-        'Unable to save in this browser. Your changes are still here; please try again.',
-      );
+    } catch (err) {
+      setTaskError(errorMessage(err));
     }
   }
-  function deleteTask() {
+  async function deleteTask() {
     if (!taskEditor || !window.confirm(`Delete "${taskEditor.title}"? This cannot be undone.`))
       return;
     const editor = taskEditor;
     try {
-      const next = updatePlan(window.localStorage, user, (latest) => ({
-        ...latest,
-        tasks: latest.tasks.filter((task) => task.id !== editor.id),
-      }));
-      setPlan(next);
-      window.dispatchEvent(new Event('quarterpath:plan-updated'));
+      await writeTask(editor, 'delete');
       closeTaskEditor();
       setMessage('Task deleted.');
-    } catch {
-      setTaskError('Unable to delete this task in the browser. Please try again.');
+    } catch (err) {
+      setTaskError(errorMessage(err));
     }
   }
   return (
@@ -235,9 +196,11 @@ function Dashboard({ user }: { user: SessionUser }) {
             >
               {savedQuarter ? `View Q${quarter + 1}` : `Plan Q${quarter + 1}`}
             </Link>
-            <Link className="ui-button ui-button--secondary" to={`/dashboard/daily?date=${date}`}>
-              Daily planner
-            </Link>
+            {
+              <Link className="ui-button ui-button--secondary" to={`/dashboard/daily?date=${date}`}>
+                Daily planner
+              </Link>
+            }
           </div>
         </div>
         <div className="dashboard-hero-right">
@@ -344,7 +307,9 @@ function Dashboard({ user }: { user: SessionUser }) {
                 >
                   Cancel
                 </Button>
-                <Button type="submit">Save vision</Button>
+                <Button disabled={saving} type="submit">
+                  Save vision
+                </Button>
               </div>
             </form>
           ) : (
@@ -418,9 +383,11 @@ function Dashboard({ user }: { user: SessionUser }) {
                 {statistics(today).completed} of {today.length} scheduled tasks completed
               </p>
             </div>
-            <Link className="ui-button ui-button--ghost" to={`/dashboard/daily?date=${date}`}>
-              Open board →
-            </Link>
+            {
+              <Link className="ui-button ui-button--ghost" to={`/dashboard/daily?date=${date}`}>
+                Open board →
+              </Link>
+            }
           </div>
           {today.length ? (
             <ul className="dashboard-tasks">
@@ -430,6 +397,7 @@ function Dashboard({ user }: { user: SessionUser }) {
                     className={`dashboard-task-check ${task.status === 'Completed' ? 'done' : ''}`}
                     type="button"
                     aria-label={`${task.status === 'Completed' ? 'Reopen' : 'Complete'} ${task.title}`}
+                    disabled={saving}
                     onClick={() => toggleTask(task)}
                   >
                     {task.status === 'Completed' ? '✓' : ''}
@@ -452,6 +420,7 @@ function Dashboard({ user }: { user: SessionUser }) {
                     className="dashboard-task-edit"
                     type="button"
                     aria-label={`Edit ${task.title}`}
+                    disabled={saving}
                     onClick={() => openTaskEditor(task)}
                   >
                     ⋯
@@ -477,12 +446,14 @@ function Dashboard({ user }: { user: SessionUser }) {
         <Card>
           <div className="dashboard-heading">
             <h2>Quarter activity</h2>
-            <Link
-              className="ui-button ui-button--ghost"
-              to={`/dashboard/reports?quarter=${quarter + 1}`}
-            >
-              Reports
-            </Link>
+            {
+              <Link
+                className="ui-button ui-button--ghost"
+                to={`/dashboard/reports?period=${quarter + 1}`}
+              >
+                Reports
+              </Link>
+            }
           </div>
           <p>Scheduled vs completed by month</p>
           {Array.from({ length: 3 }, (_, offset) => {

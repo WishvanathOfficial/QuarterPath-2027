@@ -1,7 +1,8 @@
 import bcrypt from 'bcryptjs';
 import { createHash, randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
-import { Op } from 'sequelize';
+import { Op, UniqueConstraintError, type Transaction } from 'sequelize';
+import { sequelize } from '../config/database.js';
 import { env } from '../config/env.js';
 import { RefreshSession, User } from '../models/index.js';
 import type { z } from 'zod';
@@ -10,15 +11,6 @@ import type { loginSchema, registerSchema } from '../validators/auth.validator.j
 type RegisterInput = z.infer<typeof registerSchema>;
 type LoginInput = z.infer<typeof loginSchema>;
 type UserRecord = { id: string; name: string; email: string; passwordHash: string };
-type SessionRecord = {
-  id: string;
-  userId: string;
-  tokenHash: string;
-  expiresAt: Date;
-  revokedAt: Date | null;
-  save(): Promise<unknown>;
-};
-
 export class AuthError extends Error {
   constructor(
     public status: number,
@@ -32,14 +24,19 @@ export class AuthError extends Error {
 const publicUser = (user: UserRecord) => ({ id: user.id, name: user.name, email: user.email });
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 
-async function issue(user: UserRecord) {
+async function issue(user: UserRecord, transaction?: Transaction) {
   const id = randomUUID();
   const refreshToken = jwt.sign({ sub: user.id, jti: id }, env.JWT_REFRESH_SECRET, {
-    expiresIn: '7d',
+    expiresIn: env.JWT_REFRESH_TTL,
   });
-  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-  await RefreshSession.create({ id, userId: user.id, tokenHash: hash(refreshToken), expiresAt });
-  const accessToken = jwt.sign({ sub: user.id }, env.JWT_ACCESS_SECRET, { expiresIn: '15m' });
+  const expiresAt = new Date(Date.now() + env.JWT_REFRESH_TTL * 1000);
+  await RefreshSession.create(
+    { id, userId: user.id, tokenHash: hash(refreshToken), expiresAt },
+    { transaction },
+  );
+  const accessToken = jwt.sign({ sub: user.id }, env.JWT_ACCESS_SECRET, {
+    expiresIn: env.JWT_ACCESS_TTL,
+  });
   return { user: publicUser(user), accessToken, refreshToken, expiresAt };
 }
 
@@ -48,12 +45,23 @@ export async function register(input: RegisterInput) {
   if (existing)
     throw new AuthError(409, 'ACCOUNT_EXISTS', 'An account with this email already exists.');
   const passwordHash = await bcrypt.hash(input.password, 12);
-  const user = (await User.create({
-    name: input.name,
-    email: input.email,
-    passwordHash,
-  })) as unknown as UserRecord;
-  return issue(user);
+  try {
+    return await sequelize.transaction(async (transaction) => {
+      const user = (await User.create(
+        {
+          name: input.name,
+          email: input.email,
+          passwordHash,
+        },
+        { transaction },
+      )) as unknown as UserRecord;
+      return issue(user, transaction);
+    });
+  } catch (error) {
+    if (error instanceof UniqueConstraintError)
+      throw new AuthError(409, 'ACCOUNT_EXISTS', 'An account with this email already exists.');
+    throw error;
+  }
 }
 
 export async function login(input: LoginInput) {
@@ -75,16 +83,25 @@ export async function refresh(raw: string) {
   } catch {
     throw new AuthError(401, 'INVALID_SESSION', 'Session expired.');
   }
-  const session = (await RefreshSession.findOne({
-    where: { id: claims.jti, userId: claims.sub, tokenHash: hash(raw) },
-  })) as unknown as SessionRecord | null;
-  if (!session || session.revokedAt || session.expiresAt.getTime() <= Date.now())
-    throw new AuthError(401, 'INVALID_SESSION', 'Session expired.');
-  const user = (await User.findByPk(claims.sub)) as unknown as UserRecord | null;
-  if (!user) throw new AuthError(401, 'INVALID_SESSION', 'Session expired.');
-  session.revokedAt = new Date();
-  await session.save();
-  return issue(user);
+  return sequelize.transaction(async (transaction) => {
+    const [used] = await RefreshSession.update(
+      { revokedAt: new Date() },
+      {
+        where: {
+          id: claims.jti,
+          userId: claims.sub,
+          tokenHash: hash(raw),
+          revokedAt: { [Op.is]: null },
+          expiresAt: { [Op.gt]: new Date() },
+        },
+        transaction,
+      },
+    );
+    if (used !== 1) throw new AuthError(401, 'INVALID_SESSION', 'Session expired.');
+    const user = (await User.findByPk(claims.sub, { transaction })) as unknown as UserRecord | null;
+    if (!user) throw new AuthError(401, 'INVALID_SESSION', 'Session expired.');
+    return issue(user, transaction);
+  });
 }
 
 export async function logout(raw: string | undefined) {

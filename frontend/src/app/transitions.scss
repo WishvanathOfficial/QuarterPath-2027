@@ -1,0 +1,128 @@
+.route-content {
+  display: contents;
+}
+.workspace-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at 50% 40%, #fffef9, #f4f3eb 75%);
+  color: var(--forest);
+  &__content {
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    text-align: center;
+  }
+  .qp-logo-mark {
+    width: 60px;
+    height: 60px;
+    margin-bottom: 8px;
+  }
+  strong {
+    font-size: clamp(26px, 4vw, 32px);
+    letter-spacing: -0.05em;
+    line-height: 1.2;
+  }
+  span {
+    color: #51665e;
+    font-size: 15px;
+  }
+}
+.ui-button:disabled {
+  cursor: wait;
+}
+.ui-button[aria-busy='true']::before {
+  content: '';
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  margin-right: 0.45em;
+}
+.save-feedback {
+  position: fixed;
+  z-index: 80;
+  right: 1rem;
+  bottom: 1rem;
+  padding: 0.7rem 1rem;
+  border-radius: 12px;
+  background: var(--forest);
+  color: white;
+  box-shadow: 0 6px 24px #142e2726;
+  font-size: 0.9rem;
+}
+@keyframes quarter-wave {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.38;
+  }
+}
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes page-in {
+  from {
+    opacity: 0.75;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-loader {
+    path {
+      animation: quarter-wave 1.45s ease-in-out infinite;
+    }
+    path:nth-child(2) {
+      animation-delay: 0.18s;
+    }
+    path:nth-child(4) {
+      animation-delay: 0.36s;
+    }
+    path:nth-child(3) {
+      animation-delay: 0.54s;
+    }
+  }
+  .app-main > .page,
+  .auth-page {
+    animation: page-in 200ms ease-out;
+  }
+  .ui-modal,
+  .ui-toast,
+  .save-feedback,
+  .page [role='status']:not(:empty),
+  .page [role='alert'] {
+    animation: panel-in 175ms ease-out;
+  }
+  .ui-button[aria-busy='true']::before {
+    animation: spin 0.8s linear infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .route-content *,
+  .route-content *::after,
+  .route-content *::before {
+    transition-duration: 0s !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}

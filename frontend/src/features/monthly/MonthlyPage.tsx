@@ -1,12 +1,12 @@
 import { errorMessage } from '../../lib/errors';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useRequiredUser } from '../auth/authState.js';
-import { planningDate, quarters, readPlan, statistics } from '../dashboard/planner.js';
-import { usePlanState } from '../planner/usePlanState';
+import { planningDate, quarters, statistics } from '../dashboard/planner.js';
+import { usePlanEditor } from '../planner/usePlanState';
 import type { SessionUser } from '../auth/auth.types';
 import type { Plan, Task } from '../planner/planner.types';
-import { categories, selectedMonth, updatePlan } from '../quarters/quarterPlan.js';
+import { categories, selectedMonth } from '../quarters/quarterPlan.js';
 import Button from '../../components/ui/Button';
 import Card from '../../components/ui/Card';
 import EmptyState from '../../components/ui/EmptyState';
@@ -58,14 +58,7 @@ function MonthlyWorkspace({
   month: number;
   selectMonth: (month: number) => void;
 }) {
-  const [loaded] = useState(() => {
-    try {
-      return { plan: readPlan(window.localStorage, user) };
-    } catch (error) {
-      return { error: errorMessage(error) };
-    }
-  });
-  const [plan, setPlan] = usePlanState(loaded.plan ?? null, user);
+  const { plan, updatePlan, saving, failure, writeTask } = usePlanEditor(user);
   const [milestoneOpen, setMilestoneOpen] = useState(false);
   const [task, setTask] = useState<Task | null>(null);
   const [error, setError] = useState('');
@@ -84,40 +77,27 @@ function MonthlyWorkspace({
   const totals = statistics(monthTasks);
   const days = [...new Set(monthTasks.map((item) => item.date))];
 
-  useEffect(() => {
-    if (!plan) return undefined;
-    const refresh = () => {
-      try {
-        setPlan(readCurrentPlan(user));
-      } catch (refreshError) {
-        setNotice(`Saved planner data could not be refreshed: ${errorMessage(refreshError)}`);
-      }
-    };
-    window.addEventListener('quarterpath:plan-updated', refresh);
-    return () => window.removeEventListener('quarterpath:plan-updated', refresh);
-  }, [plan, user, setPlan]);
-
   if (!plan)
     return (
       <section className="page">
         <h1>Monthly planner unavailable</h1>
-        <p role="alert">{loaded.error || 'Saved planner data could not be read.'}</p>
+        <p role="alert">{failure || 'Saved planner data could not be read.'}</p>
         <Button onClick={() => window.location.reload()}>Retry</Button>
       </section>
     );
 
-  function persist(update: (plan: Plan) => Plan, message: string) {
+  async function persist(update: (plan: Plan) => Plan, message: string) {
     try {
-      const next = updatePlan(window.localStorage, user, update);
-      setPlan(next);
-      window.dispatchEvent(new Event('quarterpath:plan-updated'));
+      if (!plan) return;
+      await updatePlan(update, { kind: 'milestone', quarter, month: quarterMonthIndex + 1 });
+
       setNotice(message);
       setError('');
       setTaskError('');
       setMilestoneOpen(false);
       setTask(null);
-    } catch {
-      setError('Unable to save in this browser. Your changes are still here; please try again.');
+    } catch (err) {
+      setError(errorMessage(err));
     }
   }
 
@@ -144,7 +124,7 @@ function MonthlyWorkspace({
     );
   }
 
-  function saveTask(event: FormEvent<HTMLFormElement>) {
+  async function saveTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!plan || !task) return;
     const values = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>;
@@ -161,7 +141,7 @@ function MonthlyWorkspace({
       return;
     }
     const goal = plan.goals.find((item) => item.id === values.goal);
-    if (goal && goal.q !== quarter) {
+    if (goal && goal.q !== Math.ceil(Number(values.date.slice(5, 7)) / 3)) {
       setTaskError('Choose a goal from the same quarter as the task date.');
       return;
     }
@@ -177,39 +157,25 @@ function MonthlyWorkspace({
       notes: values.notes.trim(),
     };
     try {
-      const next = updatePlan(window.localStorage, user, (latest) => ({
-        ...latest,
-        tasks: task.id
-          ? latest.tasks.map((item) => (item.id === task.id ? nextTask : item))
-          : [...latest.tasks, nextTask],
-      }));
-      setPlan(next);
-      window.dispatchEvent(new Event('quarterpath:plan-updated'));
+      await writeTask(nextTask, task.id ? 'update' : 'create');
       setTask(null);
       setTaskError('');
       setNotice(task.id ? 'Task updated.' : 'Task scheduled.');
-    } catch {
-      setTaskError(
-        'Unable to save the task in this browser. Your draft is unchanged; please try again.',
-      );
+    } catch (err) {
+      setTaskError(errorMessage(err));
     }
   }
 
-  function deleteTask() {
+  async function deleteTask() {
     if (!task?.id || !window.confirm(`Delete "${task.title}"? This cannot be undone.`)) return;
     const currentTask = task;
     try {
-      const next = updatePlan(window.localStorage, user, (latest) => ({
-        ...latest,
-        tasks: latest.tasks.filter((item) => item.id !== currentTask.id),
-      }));
-      setPlan(next);
-      window.dispatchEvent(new Event('quarterpath:plan-updated'));
+      await writeTask(currentTask, 'delete');
       setTask(null);
       setTaskError('');
       setNotice('Task deleted.');
-    } catch {
-      setTaskError('Unable to delete the task in this browser. Please try again.');
+    } catch (err) {
+      setTaskError(errorMessage(err));
     }
   }
 
@@ -225,23 +191,17 @@ function MonthlyWorkspace({
     });
   }
 
-  function toggleTaskCompletion(item: Task) {
+  async function toggleTaskCompletion(item: Task) {
     const status = item.status === 'Completed' ? 'Planned' : 'Completed';
     try {
-      const next = updatePlan(window.localStorage, user, (latest) => ({
-        ...latest,
-        tasks: latest.tasks.map((current) =>
-          current.id === item.id
-            ? { ...current, status, completedOn: status === 'Completed' ? item.date : '' }
-            : current,
-        ),
-      }));
-      setPlan(next);
-      window.dispatchEvent(new Event('quarterpath:plan-updated'));
+      await writeTask(
+        { ...item, status, completedOn: status === 'Completed' ? item.date : '' },
+        'update',
+      );
       setNotice(status === 'Completed' ? 'Task marked completed.' : 'Task reopened.');
       setRowError('');
-    } catch {
-      setRowError('Unable to update this task in the browser. Please try again.');
+    } catch (err) {
+      setRowError(errorMessage(err));
     }
   }
 
@@ -271,6 +231,7 @@ function MonthlyWorkspace({
             ))}
           </select>
           <Button
+            disabled={saving}
             onClick={() => {
               setTask({
                 id: '',
@@ -339,12 +300,14 @@ function MonthlyWorkspace({
       </div>
       <div className="monthly-section-head">
         <h2>Daily plans</h2>
-        <Link
-          className="ui-button ui-button--secondary"
-          to={`/dashboard/daily?date=${selectedDate}`}
-        >
-          Open calendar
-        </Link>
+        {
+          <Link
+            className="ui-button ui-button--secondary"
+            to={`/dashboard/daily?date=${selectedDate}`}
+          >
+            Open calendar
+          </Link>
+        }
       </div>
       <Card className={`monthly-day-list${days.length ? '' : ' monthly-day-list--empty'}`}>
         {days.length ? (
@@ -356,9 +319,14 @@ function MonthlyWorkspace({
               <section className="monthly-day" key={date}>
                 <div className="monthly-day-head">
                   <h3>{dayLabel}</h3>
-                  <Link className="ui-button ui-button--ghost" to={`/dashboard/daily?date=${date}`}>
-                    View day
-                  </Link>
+                  {
+                    <Link
+                      className="ui-button ui-button--ghost"
+                      to={`/dashboard/daily?date=${date}`}
+                    >
+                      View day
+                    </Link>
+                  }
                 </div>
                 {dateTasks.map((item) => (
                   <div className="monthly-task-row" key={item.id}>
@@ -368,6 +336,7 @@ function MonthlyWorkspace({
                       type="button"
                       aria-label={`${item.status === 'Completed' ? 'Reopen' : 'Complete'} ${item.title}`}
                       aria-pressed={item.status === 'Completed'}
+                      disabled={saving}
                       onClick={() => toggleTaskCompletion(item)}
                     >
                       {item.status === 'Completed' ? '✓' : ''}
@@ -391,6 +360,7 @@ function MonthlyWorkspace({
                       className="monthly-task-edit"
                       variant="secondary"
                       aria-label={`Edit ${item.title}`}
+                      disabled={saving}
                       onClick={() => {
                         setTask({ ...item });
                         setTaskError('');
@@ -410,6 +380,7 @@ function MonthlyWorkspace({
             action={
               <Button
                 variant="secondary"
+                disabled={saving}
                 onClick={() => {
                   setTask({
                     id: '',
@@ -467,7 +438,9 @@ function MonthlyWorkspace({
             >
               Cancel
             </Button>
-            <Button type="submit">Save milestone</Button>
+            <Button disabled={saving} type="submit">
+              Save milestone
+            </Button>
           </div>
         </form>
       </Modal>
@@ -489,8 +462,4 @@ function MonthlyWorkspace({
       />
     </section>
   );
-}
-
-function readCurrentPlan(user: SessionUser) {
-  return readPlan(window.localStorage, user);
 }

@@ -1,9 +1,8 @@
-import { errorMessage } from '../../lib/errors';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useRequiredUser } from '../auth/authState.js';
-import { planningDate, statistics, readPlan } from '../dashboard/planner.js';
-import { usePlanState } from '../planner/usePlanState';
+import { planningDate, statistics } from '../dashboard/planner.js';
+import { usePlanEditor } from '../planner/usePlanState';
 import type { Task } from '../planner/planner.types';
 import { categories, selectedQuarter } from '../quarters/quarterPlan.js';
 import Button from '../../components/ui/Button';
@@ -31,25 +30,18 @@ export default function ReportPage() {
   const user = useRequiredUser();
   const [params, setParams] = useSearchParams();
   const [error, setError] = useState('');
-  const [loaded] = useState(() => {
-    try {
-      return { plan: readPlan(window.localStorage, user) };
-    } catch (readError) {
-      return { error: errorMessage(readError) };
-    }
-  });
   const fallbackQuarter = Math.ceil(Number(planningDate(user.demo).slice(5, 7)) / 3);
   const selected =
     params.get('period') === 'all'
       ? 'all'
       : String(selectedQuarter(params.get('period'), fallbackQuarter));
-  const [plan] = usePlanState(loaded.plan ?? null, user);
+  const { plan, failure } = usePlanEditor(user);
 
   if (!plan)
     return (
       <section className="page">
         <h1>Progress reports unavailable</h1>
-        <p role="alert">{loaded.error}</p>
+        <p role="alert">{failure}</p>
         <Button onClick={() => window.location.reload()}>Retry</Button>
       </section>
     );
@@ -60,7 +52,10 @@ export default function ReportPage() {
       : plan.tasks.filter(
           (task) => Math.ceil(Number(task.date.slice(5, 7)) / 3) === Number(selected),
         );
-  const totals = statistics(tasks);
+  const totals =
+    (selected === 'all'
+      ? plan.dashboard?.annual
+      : plan.dashboard?.quarters[Number(selected) - 1]) ?? statistics(tasks);
   const referenceDate = planningDate(user.demo);
   const dueTasks = tasks.filter((task) => task.date <= referenceDate);
   const dueStats = statistics(dueTasks);

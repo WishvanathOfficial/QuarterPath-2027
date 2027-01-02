@@ -2,8 +2,9 @@ import { createAsyncThunk } from '@reduxjs/toolkit';
 import { authApi } from './auth.api';
 import type { Credentials, SignUpDetails } from './auth.types';
 
-const rejection = (error: unknown) =>
-  error instanceof Error ? error.message : 'Unable to complete this request.';
+import { errorMessage as rejection } from '../../lib/errors';
+import type { SessionUser } from './auth.types';
+export const restoreSession = createAsyncThunk('auth/restore', () => authApi.restore());
 
 export const signUp = createAsyncThunk(
   'auth/signUp',
@@ -28,4 +29,6 @@ export const signIn = createAsyncThunk(
 );
 
 export const signInDemo = createAsyncThunk('auth/signInDemo', async () => authApi.signInDemo());
-export const signOut = createAsyncThunk('auth/signOut', async () => authApi.signOut());
+export const signOut = createAsyncThunk('auth/signOut', async (user: SessionUser | null) =>
+  authApi.signOut(user),
+);
