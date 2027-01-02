@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useRequiredUser } from '../auth/authState.js';
 import { planningDate, statistics } from '../dashboard/planner.js';
+import { usePlannerList } from '../planner/usePlannerList';
 import { usePlanEditor } from '../planner/usePlanState';
 import type { Task } from '../planner/planner.types';
 import Button from '../../components/ui/Button';
@@ -75,6 +76,7 @@ export default function ReviewPage() {
   const typeParam = params.get('type');
   const type = typeParam && reviewTypes.includes(typeParam) ? typeParam : 'weekly';
 
+  const list = usePlannerList(user, plan?.version, 'reviews', 0);
   if (!plan)
     return (
       <section className="page">
@@ -88,9 +90,9 @@ export default function ReviewPage() {
   const saved = plan.reviews.find((item) => item.key === key);
   const tasks = scopedTasks(plan.tasks, type, date);
   const totals = statistics(tasks);
-  const history = plan.reviews
-    .slice()
-    .sort((a, b) => b.date.localeCompare(a.date) || b.key.localeCompare(a.key));
+  const history =
+    list.data?.reviews ??
+    plan.reviews.slice().sort((a, b) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key));
 
   function changePeriod(nextType: string, nextDate = date) {
     setParams({ type: nextType, date: nextDate });
@@ -127,6 +129,7 @@ export default function ReviewPage() {
 
   return (
     <section className="page reviews-page">
+      {list.feedback}
       <div className="reviews-page-head">
         <div>
           <p className="eyebrow">Continuous improvement</p>

@@ -6,6 +6,7 @@ import Card from '../../components/ui/Card';
 import TaskEditorModal from './TaskEditorModal';
 import { useRequiredUser } from '../auth/authState.js';
 import { planningDate, statistics } from '../dashboard/planner.js';
+import { usePlannerList } from '../planner/usePlannerList';
 import { usePlanEditor } from '../planner/usePlanState';
 import type { SessionUser } from '../auth/auth.types';
 import type { Task } from '../planner/planner.types';
@@ -90,7 +91,8 @@ function DailyWorkspace({
   const daysInMonth = new Date(2027, month + 1, 0).getDate();
   const firstOffset = (monthStart.getDay() + 6) % 7;
   const totalCells = Math.ceil((firstOffset + daysInMonth) / 7) * 7;
-  const dayTasks = plan?.tasks.filter((task) => task.date === date) || [];
+  const list = usePlannerList(user, plan?.version, 'tasks', month + 1);
+  const dayTasks = (list.data?.tasks ?? plan?.tasks)?.filter((task) => task.date === date) || [];
   const dayStats = statistics(dayTasks);
   const completedOnDate =
     plan?.tasks.filter((task) => task.status === 'Completed' && task.completedOn === date) || [];
@@ -204,6 +206,7 @@ function DailyWorkspace({
   weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
   return (
     <section className="page daily-planner">
+      {list.feedback}
       <p className="eyebrow">Daily execution</p>
       <div className="daily-page-head">
         <div>
@@ -262,7 +265,9 @@ function DailyWorkspace({
                   </span>
                 );
               const dayDate = `2027-${String(month + 1).padStart(2, '0')}-${String(dayNumber).padStart(2, '0')}`;
-              const tasks = plan.tasks.filter((task) => task.date === dayDate);
+              const tasks = (list.data?.tasks ?? plan.tasks).filter(
+                (task) => task.date === dayDate,
+              );
               const counts = statistics(tasks);
               return (
                 <button

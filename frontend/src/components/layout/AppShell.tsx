@@ -1,4 +1,6 @@
 import { useAppDispatch, useAppSelector } from '../../app/hooks';
+import { useRef } from 'react';
+import { dismissConflict } from '../../features/planner/planner.slice';
 import { loadPlan } from '../../features/planner/planner.thunks';
 import { selectPlannerError, selectPlannerStatus } from '../../features/planner/planner.selectors';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
@@ -44,6 +46,15 @@ export default function AppShell() {
   const dispatch = useAppDispatch();
   const planError = useAppSelector(selectPlannerError);
   const status = useAppSelector(selectPlannerStatus);
+  const conflict = useAppSelector((state) => state.planner.conflict);
+  const reloading = useAppSelector((state) => state.planner.operation === 'load');
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element || !conflict) return;
+    element.showModal();
+    return () => element.close();
+  }, [conflict]);
   const [taskEditor, setTaskEditor] = useState<Task | null>(null);
   const [taskGoals, setTaskGoals] = useState<Goal[]>([]);
   const [taskError, setTaskError] = useState('');
@@ -294,9 +305,43 @@ export default function AppShell() {
         ) : (
           <Outlet />
         )}
-        {!user.demo && plan && status === 'loading' && (
+        {conflict && (
+          <dialog
+            ref={dialog}
+            className="planner-conflict"
+            aria-labelledby="conflict-title"
+            onCancel={(event) => {
+              event.preventDefault();
+              if (status !== 'loading') dispatch(dismissConflict());
+            }}
+          >
+            <h2 id="conflict-title">Your plan changed elsewhere</h2>
+            <p>
+              Your edit wasn’t saved. Load the latest plan here, then review your open draft before
+              saving again. Nothing will be submitted automatically.
+            </p>
+            {reloading && planError && <p role="alert">{planError}</p>}
+            <div>
+              <Button
+                variant="secondary"
+                disabled={status === 'loading'}
+                onClick={() => dispatch(dismissConflict())}
+              >
+                Back to draft
+              </Button>
+              <Button
+                disabled={status === 'loading'}
+                aria-busy={status === 'loading'}
+                onClick={() => dispatch(loadPlan(user))}
+              >
+                {status === 'loading' ? 'Loading…' : 'Load latest plan'}
+              </Button>
+            </div>
+          </dialog>
+        )}
+        {!user.demo && !conflict && plan && status === 'loading' && (
           <p className="save-feedback" role="status">
-            Saving…
+            {reloading ? 'Loading plan…' : 'Saving…'}
           </p>
         )}
       </main>

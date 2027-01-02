@@ -1,3 +1,4 @@
+import axios from 'axios';
 import { createAsyncThunk } from '@reduxjs/toolkit';
 import type { RootState } from '../../app/store';
 import type { SessionUser } from '../auth/auth.types';
@@ -17,7 +18,10 @@ export const loadPlan = createAsyncThunk(
   },
 );
 
-export const savePlan = createAsyncThunk(
+export const savePlan = createAsyncThunk.withTypes<{
+  rejectValue: string;
+  rejectedMeta: { conflict: boolean };
+}>()(
   'planner/save',
   async (
     { user, plan, edit }: { user: SessionUser; plan: Plan; edit: Edit },
@@ -26,7 +30,11 @@ export const savePlan = createAsyncThunk(
     try {
       return { ownerId: user.id, plan: await plannerApi.save(user, plan, edit) };
     } catch (error) {
-      return rejectWithValue(rejection(error));
+      const conflict =
+        axios.isAxiosError(error) &&
+        error.response?.status === 409 &&
+        error.response.data?.error?.code === 'VERSION_CONFLICT';
+      return rejectWithValue(rejection(error), { conflict });
     }
   },
   {
@@ -111,6 +119,35 @@ export const loadReport = createAsyncThunk(
           planner.report.query.period === query.period &&
           planner.report.query.version === query.version &&
           planner.report.query.asOf === query.asOf
+        )
+      );
+    },
+  },
+);
+
+export const loadList = createAsyncThunk(
+  'planner/list',
+  async (query: import('./planner.types').ListQuery, { signal, rejectWithValue }) => {
+    try {
+      return await plannerApi.list(query, signal);
+    } catch (error) {
+      return rejectWithValue(rejection(error));
+    }
+  },
+  {
+    condition: (query, { getState }) => {
+      const { auth, planner } = getState() as RootState;
+      const cached = planner.list;
+      return (
+        !auth.user?.demo &&
+        auth.user?.id === query.owner &&
+        planner.ownerId === query.owner &&
+        planner.plan?.version === query.version &&
+        !(
+          cached?.requestId &&
+          cached.query.kind === query.kind &&
+          cached.query.period === query.period &&
+          cached.query.version === query.version
         )
       );
     },

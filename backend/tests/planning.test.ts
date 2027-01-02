@@ -6,7 +6,7 @@ import { sequelize } from '../src/config/database.js';
 import { User, Plan, Quarter, Goal, Task, Review, MonthlyMilestone } from '../src/models/index.js';
 import * as schemas from '../src/validators/plan.validator.js';
 import { annualPlan, type AnnualSnapshot } from '../src/services/plan.service.js';
-import { calendar, reports } from '../src/services/planQueries.js';
+import { reports } from '../src/services/planQueries.js';
 import { dashboard, reviewPeriod } from '../src/services/periods.js';
 import { exportBackup, receiptFor } from '../src/services/backup.service.js';
 
@@ -35,12 +35,12 @@ const plan: AnnualSnapshot = {
 const params = { year: '2027' };
 test('date-only calendar, pagination, report scopes and invalid inputs', () => {
   const query = { from: '2027-04-01', to: '2027-04-01' };
-  assert.equal(calendar(plan, schemas.calendar.parse({ params, query })).total, 0);
-  assert.equal(
-    calendar(plan, schemas.calendar.parse({ params, query: { ...query, by: 'completedOn' } }))
-      .total,
-    1,
-  );
+  assert.deepEqual(schemas.calendar.parse({ params, query }).query, {
+    ...query,
+    by: 'scheduledDate',
+    limit: 50,
+    offset: 0,
+  });
   for (const change of [
     { from: '2027-02-29' },
     { to: '2027-03-31' },

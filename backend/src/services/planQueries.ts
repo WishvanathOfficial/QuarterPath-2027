@@ -3,52 +3,112 @@ import type * as validators from '../validators/plan.validator.js';
 import type { AnnualSnapshot } from './plan.service.js';
 import { statistics } from './periods.js';
 
+import { Op, col, fn, where, type Model } from 'sequelize';
+import { Task, Goal, Quarter, Review } from '../models/index.js';
+import {
+  withOwnedPlan,
+  reviewDto,
+  goalFields,
+  taskFields,
+  reviewFields,
+  type GoalRow,
+  type TaskRow,
+  type ReviewRow,
+} from './plan.service.js';
+
 function page<T>(
+  plan: Model,
+  { limit, offset }: { limit: number; offset: number },
+  total: number,
   items: T[],
-  { offset, limit }: { offset: number; limit: number },
-  version: number,
 ) {
-  return {
-    version,
-    total: items.length,
-    offset,
-    limit,
-    items: items.slice(offset, offset + limit),
-  };
-}
-export function calendar(plan: AnnualSnapshot, { query }: z.output<typeof validators.calendar>) {
-  const items = plan.tasks.filter((task) => {
-    const day = task[query.by];
-    return (
-      day && day >= query.from && day <= query.to && (!query.status || task.status === query.status)
-    );
-  });
-  if (query.by === 'completedOn')
-    items.sort((a, b) => a.completedOn!.localeCompare(b.completedOn!) || a.id.localeCompare(b.id));
-  return page(items, query, plan.version);
-}
-export function goals(plan: AnnualSnapshot, { params, query }: z.output<typeof validators.goals>) {
-  const quarter = plan.quarters.find((q) => q.number === params.quarter);
-  return page(
-    plan.goals.filter((goal) => goal.quarterId === quarter?.id),
-    query,
-    plan.version,
-  );
+  return { version: plan.get('version') as number, total, limit, offset, items };
 }
 
-export function history(plan: AnnualSnapshot, { query }: z.output<typeof validators.history>) {
-  const rows = plan.reviews.filter(
-    (row) =>
-      (!query.type || query.type === row.type) &&
-      (!query.from || row.selectedDate >= query.from) &&
-      (!query.to || row.selectedDate <= query.to),
-  );
-  rows.sort(
-    (a, b) =>
-      b.selectedDate.localeCompare(a.selectedDate) || a.periodKey.localeCompare(b.periodKey),
-  );
-  return page(rows, query, plan.version);
+export function calendar(userId: string, { query }: z.output<typeof validators.calendar>) {
+  const { limit, offset, by, status, from, to } = query;
+  return withOwnedPlan(userId, async (plan, transaction) => {
+    const { count, rows } = await Task.findAndCountAll<Model<TaskRow>>({
+      where: {
+        planId: plan.get('id') as string,
+        [by]: { [Op.between]: [from, to] },
+        ...(status ? { status } : {}),
+      },
+      attributes: taskFields,
+      transaction,
+      limit,
+      offset,
+      order: [
+        [by, 'ASC'],
+        ['id', 'ASC'],
+      ],
+    });
+    return page(
+      plan,
+      query,
+      count,
+      rows.map((row) => row.get({ plain: true })),
+    );
+  });
 }
+
+export function goals(userId: string, { params, query }: z.output<typeof validators.goals>) {
+  return withOwnedPlan(userId, async (plan, transaction) => {
+    const quarter = await Quarter.findOne({
+      where: { planId: plan.get('id'), number: params.quarter },
+      attributes: ['id'],
+      transaction,
+    });
+    if (!quarter) return page<GoalRow>(plan, query, 0, []);
+    const { count, rows } = await Goal.findAndCountAll<Model<GoalRow>>({
+      where: { quarterId: quarter.get('id') as string },
+      attributes: goalFields,
+      transaction,
+      ...query,
+      order: [['id', 'ASC']],
+    });
+    return page(
+      plan,
+      query,
+      count,
+      rows.map((row) => row.get({ plain: true })),
+    );
+  });
+}
+
+export function history(userId: string, { query }: z.output<typeof validators.history>) {
+  const { limit, offset, type, from, to } = query;
+  return withOwnedPlan(userId, async (plan, transaction) => {
+    // Legacy weeks may begin in December. Use the same selected day as the annual DTO.
+    const day = fn(
+      'COALESCE',
+      col('selected_date'),
+      fn('GREATEST', col('period_start'), '2027-01-01'),
+    );
+    const { count, rows } = await Review.findAndCountAll<Model<ReviewRow>>({
+      where: {
+        planId: plan.get('id') as string,
+        ...(type ? { type } : {}),
+        [Op.and]: [
+          ...(from ? [where(day, Op.gte, from)] : []),
+          ...(to ? [where(day, Op.lte, to)] : []),
+        ],
+      },
+      attributes: reviewFields,
+      transaction,
+      limit,
+      offset,
+      order: [
+        [day, 'DESC'],
+        [fn('LOWER', col('type')), 'ASC'],
+        ['periodStart', 'ASC'],
+        ['id', 'ASC'],
+      ],
+    });
+    return page(plan, query, count, rows.map(reviewDto));
+  });
+}
+
 export function reports(plan: AnnualSnapshot, { query }: z.output<typeof validators.reports>) {
   const { period, asOf } = query;
   const quarter = period === 'annual' ? 0 : Number(period[1]);

@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useRequiredUser } from '../auth/authState.js';
 import { planningDate, quarters, ranges, statistics } from '../dashboard/planner.js';
+import { usePlannerList } from '../planner/usePlannerList';
 import { usePlanEditor } from '../planner/usePlanState';
 import type { SessionUser } from '../auth/auth.types';
 import type { Edit } from '../planner/planner.api';
@@ -65,6 +66,7 @@ function QuarterWorkspace({
 
   const [taskError, setTaskError] = useState('');
   const [notice, setNotice] = useState('');
+  const list = usePlannerList(user, plan?.version, 'goals', q);
   if (!plan)
     return (
       <section className="page">
@@ -80,7 +82,7 @@ function QuarterWorkspace({
     .sort((a, b) => a.date.localeCompare(b.date));
   const stats = statistics(tasks);
   const inProgress = tasks.filter((task) => task.status === 'In progress').length;
-  const goals = plan.goals.filter((goal) => goal.q === q);
+  const goals = list.data?.goals ?? plan.goals.filter((goal) => goal.q === q);
   const months = Array.from({ length: 3 }, (_, i) =>
     new Date(2027, (q - 1) * 3 + i, 1).toLocaleString('en', { month: 'long' }),
   );
@@ -249,6 +251,7 @@ function QuarterWorkspace({
 
   return (
     <section className="page quarter-planner">
+      {list.feedback}
       <div className="quarter-page-head">
         <div>
           <p className="eyebrow">Quarterly planning</p>

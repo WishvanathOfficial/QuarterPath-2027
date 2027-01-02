@@ -155,6 +155,16 @@ async function applyEdit(plan: Model, edit: PlanEdit, transaction: Transaction) 
 }
 
 export function annualPlan(userId: string, edit?: PlanEdit) {
+  return withOwnedPlan(userId, async (plan, transaction) => {
+    if (edit) await applyEdit(plan, edit, transaction);
+    return snapshot(plan, transaction);
+  });
+}
+
+export function withOwnedPlan<T>(
+  userId: string,
+  read: (plan: Model, transaction: Transaction) => Promise<T>,
+) {
   return sequelize.transaction(async (transaction) => {
     // The owner row exists even on two simultaneous first reads.
     const owner = await User.findByPk(userId, {
@@ -168,13 +178,18 @@ export function annualPlan(userId: string, edit?: PlanEdit) {
     const plan =
       (await Plan.findOne({ where, transaction, lock: transaction.LOCK.UPDATE })) ??
       (await Plan.create(where, { transaction }));
-    if (edit) await applyEdit(plan, edit, transaction);
-    return snapshot(plan, transaction);
+    return read(plan, transaction);
   });
 }
 
-type GoalRow = { id: string; quarterId: string; title: string; lifeArea: string; target: string };
-type TaskRow = {
+export type GoalRow = {
+  id: string;
+  quarterId: string;
+  title: string;
+  lifeArea: string;
+  target: string;
+};
+export type TaskRow = {
   planId?: string;
   id: string;
   title: string;
@@ -186,7 +201,7 @@ type TaskRow = {
   completedOn: string | null;
   notes: string;
 };
-type ReviewRow = {
+export type ReviewRow = {
   planId?: string;
   id: string;
   type: 'weekly' | 'monthly' | 'quarterly' | 'annual';
@@ -198,6 +213,29 @@ type ReviewRow = {
   nextSteps: string;
   updatedAt: Date;
 };
+export const goalFields = ['id', 'quarterId', 'title', 'lifeArea', 'target'];
+export const taskFields = [
+  'id',
+  'title',
+  'scheduledDate',
+  'category',
+  'goalId',
+  'priority',
+  'status',
+  'completedOn',
+  'notes',
+];
+export const reviewFields = [
+  'id',
+  'type',
+  'periodKey',
+  'selectedDate',
+  'periodStart',
+  'wins',
+  'challenges',
+  'nextSteps',
+  'updatedAt',
+];
 export type AnnualSnapshot = Awaited<ReturnType<typeof snapshot>>;
 async function snapshot(plan: Model, transaction: Transaction) {
   const planId = plan.get('id') as string;
@@ -231,7 +269,7 @@ async function snapshot(plan: Model, transaction: Transaction) {
     where: { quarterId: quarterIds },
     transaction,
     order: [['id', 'ASC']],
-    attributes: ['id', 'quarterId', 'title', 'lifeArea', 'target'],
+    attributes: goalFields,
   });
   const tasks = await Task.findAll<Model<TaskRow>>({
     where: { planId },
@@ -240,17 +278,7 @@ async function snapshot(plan: Model, transaction: Transaction) {
       ['scheduledDate', 'ASC'],
       ['id', 'ASC'],
     ],
-    attributes: [
-      'id',
-      'title',
-      'scheduledDate',
-      'category',
-      'goalId',
-      'priority',
-      'status',
-      'completedOn',
-      'notes',
-    ],
+    attributes: taskFields,
   });
   const reviews = await Review.findAll<Model<ReviewRow>>({
     where: { planId },
@@ -259,17 +287,7 @@ async function snapshot(plan: Model, transaction: Transaction) {
       ['periodStart', 'ASC'],
       ['id', 'ASC'],
     ],
-    attributes: [
-      'id',
-      'type',
-      'periodKey',
-      'selectedDate',
-      'periodStart',
-      'wins',
-      'challenges',
-      'nextSteps',
-      'updatedAt',
-    ],
+    attributes: reviewFields,
   });
   const taskRows = tasks.map((row) => row.get({ plain: true }));
   return {
@@ -281,16 +299,13 @@ async function snapshot(plan: Model, transaction: Transaction) {
     quarters,
     goals: goals.map((row) => row.get({ plain: true })),
     tasks: taskRows,
-    reviews: reviews.map((row) => {
-      const record = row.get({ plain: true });
-      const selectedDate =
-        record.selectedDate ??
-        (record.periodStart < '2027-01-01' ? '2027-01-01' : record.periodStart);
-      return {
-        ...record,
-        selectedDate,
-        periodKey: reviewPeriod(record.type, selectedDate).periodKey,
-      };
-    }),
+    reviews: reviews.map(reviewDto),
   };
+}
+
+export function reviewDto(row: Model<ReviewRow>) {
+  const record = row.get({ plain: true });
+  const selectedDate =
+    record.selectedDate ?? (record.periodStart < '2027-01-01' ? '2027-01-01' : record.periodStart);
+  return { ...record, selectedDate, periodKey: reviewPeriod(record.type, selectedDate).periodKey };
 }

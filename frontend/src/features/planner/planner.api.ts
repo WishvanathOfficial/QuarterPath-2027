@@ -2,7 +2,7 @@ import type { ReportMetrics, ReportPeriod, ReportQuery } from './planner.types';
 import { accountCsv, accountRequest } from '../../lib/apiClient';
 import { readPlan } from '../dashboard/planner.js';
 import type { SessionUser } from '../auth/auth.types';
-import type { Plan, QuarterPlan, Goal, Task, Review } from './planner.types';
+import type { ListQuery, ListData, Plan, QuarterPlan, Goal, Task, Review } from './planner.types';
 
 interface Snapshot {
   dashboard: Plan['dashboard'];
@@ -29,6 +29,33 @@ interface Snapshot {
 const priorities = { low: 'Low', medium: 'Medium', high: 'High' };
 const statuses = { planned: 'Planned', in_progress: 'In progress', completed: 'Completed' };
 
+const mapTask = ({
+  scheduledDate,
+  goalId,
+  completedOn,
+  status,
+  priority,
+  ...task
+}: Snapshot['tasks'][number]): Task => ({
+  ...task,
+  date: scheduledDate,
+  goal: goalId ?? '',
+  completedOn: completedOn ?? '',
+  status: statuses[status],
+  priority: priorities[priority],
+});
+const mapReview = ({
+  periodKey,
+  selectedDate,
+  periodStart,
+  nextSteps,
+  ...review
+}: Snapshot['reviews'][number]): Review => ({
+  ...review,
+  key: periodKey ?? review.type + '-' + periodStart,
+  date: selectedDate ?? periodStart,
+  next: nextSteps,
+});
 function mapPlan(data: Snapshot): Plan {
   const numbers = new Map(data.quarters.map((q) => [q.id, q.number]));
   return {
@@ -43,20 +70,8 @@ function mapPlan(data: Snapshot): Plan {
       q: numbers.get(quarterId)!,
       category: lifeArea,
     })),
-    tasks: data.tasks.map(({ scheduledDate, goalId, completedOn, status, priority, ...task }) => ({
-      ...task,
-      date: scheduledDate,
-      goal: goalId ?? '',
-      completedOn: completedOn ?? '',
-      status: statuses[status],
-      priority: priorities[priority],
-    })),
-    reviews: data.reviews.map(({ periodKey, selectedDate, periodStart, nextSteps, ...review }) => ({
-      ...review,
-      key: periodKey ?? review.type + '-' + periodStart,
-      date: selectedDate ?? periodStart,
-      next: nextSteps,
-    })),
+    tasks: data.tasks.map(mapTask),
+    reviews: data.reviews.map(mapReview),
   };
 }
 const path = '/plans/2027';
@@ -76,7 +91,73 @@ export type Edit =
   | { kind: 'quarter'; quarter: number }
   | { kind: 'milestone'; quarter: number; month: number };
 
+interface Page<T> {
+  version: number;
+  offset: number;
+  total: number;
+  items: T[];
+}
+async function readPages<T>(
+  query: ListQuery,
+  url: string,
+  params: Record<string, string>,
+  signal: AbortSignal,
+) {
+  const rows: T[] = [];
+  let total: number | undefined;
+  do {
+    const page: Page<T> = await accountRequest(query.owner, {
+      url: path + url,
+      params: { ...params, limit: 100, offset: rows.length },
+      signal,
+    });
+    if (page.version !== query.version || (total !== undefined && page.total !== total))
+      throw new Error('The plan changed. Reload to get the latest records.');
+    total = page.total;
+    if (
+      page.offset !== rows.length ||
+      !Number.isSafeInteger(total) ||
+      rows.length + page.items.length > total ||
+      (!page.items.length && rows.length < total)
+    )
+      throw new Error('Incomplete planner response. Try again.');
+    rows.push(...page.items);
+  } while (rows.length < total);
+  return rows;
+}
 export const plannerApi = {
+  async list(query: ListQuery, signal: AbortSignal): Promise<Partial<ListData>> {
+    const { period, kind } = query;
+    if (kind === 'tasks') {
+      const prefix = '2027-' + String(period).padStart(2, '0') + '-';
+      const rows = await readPages<Snapshot['tasks'][number]>(
+        query,
+        '/tasks',
+        { from: prefix + '01', to: prefix + new Date(2027, period, 0).getDate() },
+        signal,
+      );
+      return { tasks: rows.map(mapTask) };
+    }
+    if (kind === 'goals') {
+      const rows = await readPages<Snapshot['goals'][number]>(
+        query,
+        '/quarters/' + period + '/goals',
+        {},
+        signal,
+      );
+      return {
+        goals: rows.map(({ id, title, lifeArea, target }) => ({
+          id,
+          title,
+          target,
+          category: lifeArea,
+          q: period,
+        })),
+      };
+    }
+    const rows = await readPages<Snapshot['reviews'][number]>(query, '/reviews', {}, signal);
+    return { reviews: rows.map(mapReview) };
+  },
   async report({ owner, period, asOf, version }: ReportQuery) {
     const result = await accountRequest<ReportMetrics>(owner, {
       url: path + '/reports',

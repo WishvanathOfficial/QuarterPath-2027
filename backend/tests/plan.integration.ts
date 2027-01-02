@@ -188,6 +188,33 @@ test('owned annual snapshots, quarter replacements and independent month writes'
       13,
     );
     assert.deepEqual((await read(b)).body.data.tasks, []);
+    const range = '/tasks?from=2027-06-30&to=2027-06-30';
+    const another = (
+      await post('/tasks', {
+        ...task,
+        goalId: restored.goals[0].id,
+        version: 13,
+        title: 'Second',
+      }).expect(200)
+    ).body.data;
+    const firstPage = (await get(range + '&limit=1&status=completed')).body.data;
+    const nextPage = (await get(range + '&limit=1&offset=1')).body.data;
+    assert.equal(firstPage.total, 2);
+    assert.equal(firstPage.version, 14);
+    assert.deepEqual([...firstPage.items, ...nextPage.items], another.tasks);
+    assert.equal((await get(range + '&by=completedOn')).body.data.total, 0);
+    assert.equal((await get(range + '&status=planned')).body.data.total, 0);
+    const filtered = '/reviews?from=2027-01-03&to=2027-01-03&type=weekly';
+    assert.deepEqual((await get(filtered)).body.data.items, another.reviews);
+    assert.equal((await get('/reviews?to=2027-01-02')).body.data.total, 0);
+    assert.deepEqual((await get(filtered + '&offset=1')).body.data.items, []);
+    for (const url of [range, filtered]) {
+      const other = await request(app)
+        .get(path + url)
+        .set('Authorization', b)
+        .expect(200);
+      assert.equal(other.body.data.total, 0);
+    }
   } finally {
     await User.destroy({ where: { id: ids } });
     await sequelize.close();

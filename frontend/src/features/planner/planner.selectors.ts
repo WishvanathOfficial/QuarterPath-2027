@@ -9,3 +9,4 @@ export const selectGoals = createSelector(selectPlanner, (plan) => plan?.goals ?
 export const selectExportingCsv = (state: RootState) => Boolean(state.planner.csvRequest);
 
 export const selectReport = (state: RootState) => state.planner.report;
+export const selectList = (state: RootState) => state.planner.list;

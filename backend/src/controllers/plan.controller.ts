@@ -10,6 +10,13 @@ function endpoint<T>(
   edit?: (input: T) => schemas.PlanEdit,
   project?: (snapshot: Awaited<ReturnType<typeof annualPlan>>, input: T) => unknown,
 ) {
+  return validated(schema, async (userId, input) => {
+    const data = await annualPlan(userId, edit?.(input));
+    return project ? project(data, input) : data;
+  });
+}
+
+function validated<T>(schema: z.ZodType<T>, run: (userId: string, input: T) => Promise<unknown>) {
   return asyncHandler(async (request, response) => {
     const result = schema.safeParse(request);
     if (!result.success)
@@ -17,8 +24,7 @@ function endpoint<T>(
         new Error('Invalid plan request. Check the year, period, version and field lengths.'),
         { status: 400, code: 'VALIDATION_ERROR' },
       );
-    const data = await annualPlan(response.locals.auth.userId, edit?.(result.data));
-    const output = project ? project(data, result.data) : data;
+    const output = await run(response.locals.auth.userId, result.data);
     response.set('Cache-Control', 'no-store');
     if (typeof output === 'string') {
       response.attachment('QuarterPath-2027.csv').type('text/csv').send(output);
@@ -43,11 +49,11 @@ export const deleteGoal = endpoint(schemas.deleteGoal, (input) => ({ kind: 'dele
 export const createTask = endpoint(schemas.createTask, (input) => ({ kind: 'createTask', input }));
 export const updateTask = endpoint(schemas.updateTask, (input) => ({ kind: 'updateTask', input }));
 export const deleteTask = endpoint(schemas.deleteTask, (input) => ({ kind: 'deleteTask', input }));
-export const calendar = endpoint(schemas.calendar, undefined, queries.calendar);
-export const goals = endpoint(schemas.goals, undefined, queries.goals);
+export const calendar = validated(schemas.calendar, queries.calendar);
+export const goals = validated(schemas.goals, queries.goals);
 
 export const review = endpoint(schemas.review, (input) => ({ kind: 'review', input }));
-export const history = endpoint(schemas.history, undefined, queries.history);
+export const history = validated(schemas.history, queries.history);
 export const reports = endpoint(schemas.reports, undefined, queries.reports);
 export const dashboard = endpoint(schemas.snapshot, undefined, (plan) => ({
   version: plan.version,

@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useRequiredUser } from '../auth/authState.js';
 import { planningDate, quarters, statistics } from '../dashboard/planner.js';
+import { usePlannerList } from '../planner/usePlannerList';
 import { usePlanEditor } from '../planner/usePlanState';
 import type { SessionUser } from '../auth/auth.types';
 import type { Plan, Task } from '../planner/planner.types';
@@ -70,7 +71,8 @@ function MonthlyWorkspace({
   const quarterMonthIndex = monthIndex % 3;
   const selectedDate = monthDate(month);
   const quarterPlan = plan?.quarters?.[quarter];
-  const monthTasks = (plan?.tasks || [])
+  const list = usePlannerList(user, plan?.version, 'tasks', month);
+  const monthTasks = (list.data?.tasks ?? plan?.tasks ?? [])
     .filter((item) => item.date?.startsWith(`2027-${String(month).padStart(2, '0')}-`))
     .slice()
     .sort((a, b) => a.date.localeCompare(b.date));
@@ -207,6 +209,7 @@ function MonthlyWorkspace({
 
   return (
     <section className="page monthly-planner">
+      {list.feedback}
       <div className="monthly-page-head">
         <div>
           <p className="eyebrow">Monthly planner</p>

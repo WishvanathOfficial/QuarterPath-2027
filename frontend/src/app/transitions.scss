@@ -126,3 +126,29 @@
     scroll-behavior: auto !important;
   }
 }
+
+.planner-conflict {
+  width: min(28rem, 92vw);
+  border: 0;
+  padding: 1.5rem;
+  border-radius: 1rem;
+  color: var(--forest);
+  box-shadow: 0 12px 44px #142e2730;
+  &::backdrop {
+    background: #142e2766;
+  }
+  h2 {
+    margin: 0;
+    font-size: 1.3rem;
+  }
+  p {
+    margin: 1rem 0;
+    line-height: 1.55;
+  }
+  div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    justify-content: flex-end;
+  }
+}

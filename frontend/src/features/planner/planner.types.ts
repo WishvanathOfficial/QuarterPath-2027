@@ -66,3 +66,11 @@ export interface ReportMetrics extends Totals {
   categories: (Totals & { category: string })[];
   statuses: Record<'completed' | 'in_progress' | 'planned', number>;
 }
+
+export type ListQuery = {
+  owner: string;
+  version: number;
+  kind: 'tasks' | 'goals' | 'reviews';
+  period: number;
+};
+export type ListData = Pick<Plan, 'tasks' | 'goals' | 'reviews'>;

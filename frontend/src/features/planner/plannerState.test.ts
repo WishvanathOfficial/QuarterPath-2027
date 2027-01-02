@@ -90,7 +90,7 @@ test('server accounts share a refresh, reject stale responses and leave browser 
         throw new AxiosError('Conflict', undefined, config, undefined, {
           ...response,
           status: 409,
-          data: { error: { message: 'Reload plan' } },
+          data: { error: { code: 'VERSION_CONFLICT', message: 'Reload plan' } },
         });
       response.data.data = snapshot;
     }
@@ -109,7 +109,63 @@ test('server accounts share a refresh, reject stale responses and leave browser 
     savePlan({ user, plan: { ...plan, vision: 'Edited' }, edit: { kind: 'vision' } }),
   );
   assert.equal(store.getState().planner.error, 'Reload plan');
+  assert.equal(store.getState().planner.conflict, true);
+  await store.dispatch(loadPlan(user)).unwrap();
+  assert.equal(store.getState().planner.conflict, false);
   assert.equal(store.getState().planner.plan?.vision, 'Original');
+  const { loadList } = await import('./planner.thunks');
+  const offsets: number[] = [];
+  const tasksQuery = { owner: user.id, version: 1, kind: 'tasks' as const, period: 2 };
+  apiClient.defaults.adapter = async (config) => {
+    assert.equal(config.params.to, '2027-02-28');
+    offsets.push(config.params.offset);
+    return {
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config,
+      data: {
+        data: {
+          version: 1,
+          total: 2,
+          offset: config.params.offset,
+          items: [
+            {
+              id: String(config.params.offset),
+              scheduledDate: '2027-02-11',
+              status: 'planned',
+              priority: 'medium',
+            },
+          ],
+        },
+      },
+    };
+  };
+  const page = await store.dispatch(loadList(tasksQuery)).unwrap();
+  assert.deepEqual(offsets, [0, 1]);
+  assert.deepEqual(
+    page.tasks?.map((t) => t.id),
+    ['0', '1'],
+  );
+  assert.equal(page.tasks?.[0].date, '2027-02-11');
+  assert.deepEqual(store.getState().planner.plan?.tasks, []);
+  apiClient.defaults.adapter = async (config) => ({
+    status: 200,
+    statusText: 'OK',
+    headers: {},
+    config,
+    data: {
+      data: {
+        version: config.params.offset === 0 ? 1 : 2,
+        total: 2,
+        offset: config.params.offset,
+        items: [{}],
+      },
+    },
+  });
+  await store.dispatch(loadList(tasksQuery));
+  assert.match(store.getState().planner.list?.error ?? '', /plan changed/);
+  assert.equal(store.getState().planner.list?.data, undefined);
   const { downloadCsv, loadReport } = await import('./planner.thunks');
   let releaseReport!: () => void;
   const slow = new Promise<void>((resolve) => {
